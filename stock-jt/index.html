@@ -83,7 +83,7 @@ button.stat:hover { border-color: var(--ink); transform: translateY(-2px); }
 
 /* Filtres */
 .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.toolbar input[type=search], .toolbar select { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; min-height: 38px; }
+.toolbar input[type=search], .toolbar select { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; min-height: 38px; max-width: 100%; }
 .toolbar input[type=search] { flex: 1 1 220px; min-width: 0; }
 .toolbar .spacer { flex: 1; }
 
@@ -243,7 +243,8 @@ body.verrou .wrap { display: none; }
   // ------------------------------------------------------------ Stockage
   const db = Object.fromEntries(COLS.map(c => [c, []])); db.acces = [];
   const state = { tab: location.hash.slice(1) || "synthese", me: null, refus: false, loaded: false,
-    cmd: { q: "", tri: "", etat: "", source: "" }, stock: { q: "", cat: "", vue: "theorique" }, retroTri: null };
+    cmd: { q: "", tri: "", etat: "", source: "", agence: "", entite: "", part: "" }, stock: { q: "", cat: "", niveau: "", ligne: "", vue: "theorique" }, retroTri: null,
+    retro: { an: "", reste: "" }, achats: { q: "", an: "" }, cat: { q: "", cat: "", statut: "" }, ag: { q: "", fact: "", statut: "" }, ctrl: { q: "", type: "" } };
   let fs = null;
   const store = LOCAL ? {
     async load() { const d = JSON.parse(localStorage.getItem("stockjt-local") || "{}"); for (const c of [...COLS, "acces"]) db[c] = d[c] || []; },
@@ -540,6 +541,16 @@ body.verrou .wrap { display: none; }
     img.onerror = () => { URL.revokeObjectURL(url); ko(new Error("image illisible")); }; img.src = url; });
   const stat = (v, l, cls, onclick) => h(onclick ? "button" : "div", { class: "stat " + (cls || ""), onclick }, h("span", { class: "v" }, v), h("span", { class: "l" }, l));
 
+  // Filtres des tableaux : une recherche (réaffichage différé, le curseur reste dans le champ) et des listes de choix.
+  const cherche = (f, lbl, ph) => h("input", { type: "search", placeholder: ph, value: f.q, "aria-label": lbl, oninput: e => { f.q = e.target.value; clearTimeout(cherche.t);
+    cherche.t = setTimeout(() => { render(); const z = $('input[aria-label="' + lbl + '"]'); if (z) { z.focus(); z.setSelectionRange(z.value.length, z.value.length); } }, 250); } });
+  const choix = (f, key, lbl, opts) => h("select", { "aria-label": lbl, onchange: e => { f[key] = e.target.value; render(); } }, h("option", { value: "" }, lbl),
+    opts.map(o => Array.isArray(o) ? o : [o, o]).map(([v, t]) => h("option", { value: v, selected: v === f[key] }, t)));
+  const actif = (f, cles) => cles.some(k => f[k]);
+  const effacer = (f, cles) => actif(f, cles) ? h("button", { class: "btn", onclick: () => { for (const k of cles) f[k] = ""; render(); } }, "Effacer les filtres") : null;
+  const rien = quoi => h("div", { class: "empty" }, h("strong", null, quoi), "Modifiez la recherche ou les filtres.");
+  const annees = dates => [...new Set(dates.filter(Boolean).map(d => String(d).slice(0, 4)))].sort().reverse();
+
   function vSynthese() {
     const valeur = C.stock.reduce((s, x) => s + x.valeur, 0);
     const reste = C.trimestres.reduce((s, t) => s + (t.total - t.verse), 0);
@@ -558,7 +569,7 @@ body.verrou .wrap { display: none; }
             h("tr", { class: "clic", onclick: () => { state.retroTri = t.tri; go("retro"); } }, h("td", null, triFr(t.tri)), h("td", { class: "r" }, eur(t.total)), h("td", { class: "r" }, eur(t.verse)),
               h("td", { class: "r " + (t.total - t.verse > 0.5 ? "neg" : "") }, eur(t.total - t.verse)))))),
         h("section", { class: "bloc" }, h("h2", null, "Stocks les plus bas"),
-          bas.length ? table(["Article", ">En stock", ">Acheté"], bas.map(s => h("tr", { class: "clic", onclick: () => { state.stock.q = s.a.nom; state.stock.vue = "suivi"; go("stock"); } },
+          bas.length ? table(["Article", ">En stock", ">Acheté"], bas.map(s => h("tr", { class: "clic", onclick: () => { state.stock.q = s.a.nom; state.stock.cat = state.stock.niveau = state.stock.ligne = ""; state.stock.vue = "suivi"; go("stock"); } },
             h("td", null, s.a.nom), h("td", { class: "r " + (s.actuel < 0 ? "neg" : "bas") }, nb(s.actuel)), h("td", { class: "r" }, nb(s.achete)))))
             : h("p", { class: "muted", style: "margin:0" }, "Aucun article sous " + SEUIL_BAS * 100 + " % de la quantité achetée."))),
     ];
@@ -571,7 +582,9 @@ body.verrou .wrap { display: none; }
   function vStock() {
     const cats = [...new Set(db.articles.map(a => a.categorie))].sort();
     const f = state.stock, vue = f.vue || "theorique";
-    const filtre = () => { const q = slug(f.q); return C.stock.filter(s => (!f.cat || s.a.categorie === f.cat) && (!q || slug(s.a.nom).includes(q))); };
+    const niveau = s => { const v = qteVue(s, vue); return v == null ? "" : v < 0 ? "negatif" : (v === 0 || (s.achete && v <= s.achete * SEUIL_BAS)) ? "bas" : "ok"; };
+    const filtre = () => { const q = slug(f.q); return C.stock.filter(s => (!f.cat || s.a.categorie === f.cat) && (!q || slug(s.a.nom).includes(q))
+      && (!f.niveau || niveau(s) === f.niveau) && (!f.ligne || (f.ligne === "oui") === enLigne(s.a))); };
     const rows = filtre();
     const val = s => Math.max(qteVue(s, vue) || 0, 0) * s.pmp;
     const pos = C.stock.filter(x => (qteVue(x, vue) || 0) > 0);
@@ -599,6 +612,9 @@ body.verrou .wrap { display: none; }
       h("div", { class: "toolbar" },
         h("input", { type: "search", placeholder: "Chercher un article…", value: f.q, "aria-label": "Chercher un article", oninput: e => { f.q = e.target.value; $("#t-stock").replaceChildren(tStock(filtre(), vue)); } }),
         h("select", { "aria-label": "Catégorie", onchange: e => { f.cat = e.target.value; render(); } }, h("option", { value: "" }, "Toutes les catégories"), cats.map(c => h("option", { selected: c === f.cat }, c))),
+        choix(f, "niveau", "Tous les niveaux de stock", [["ok", "En stock"], ["bas", "Épuisé ou presque"], ["negatif", "En négatif"]]),
+        choix(f, "ligne", "En ligne et hors ligne", [["oui", "En ligne"], ["non", "Hors ligne"]]),
+        effacer(f, ["q", "cat", "niveau", "ligne"]),
         h("button", { class: "btn", onclick: () => exporterCsv("inventaire-" + vue + "-john-taylor.csv", csv()) }, "Exporter")),
       h("div", { id: "t-stock", class: "compact" }, tStock(rows, vue)),
       h("p", { class: "muted", style: "margin:0;font-size:13px" }, aide + " Cliquez un article pour voir ses achats et ses commandes."),
@@ -673,7 +689,10 @@ body.verrou .wrap { display: none; }
   function vCommandes() {
     const f = state.cmd, q = slug(f.q);
     const tris = [...new Set(db.commandes.map(c => c._tri))].sort().reverse();
+    const valeurs = k => [...new Set(db.commandes.map(c => c[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+    const PART = { remise: ["Remise Smartform", c => !!c.remiseSmartform], mensuelle: ["Facture mensuelle", c => !!c.factureMensuelle], identifier: ["Produits à identifier", c => !!c._sansArticle], exclue: ["Exclue de la rétrocession", c => !!c.retroExclue] };
     const rows = db.commandes.filter(c => (!f.tri || c._tri === (f.tri === "aucun" ? "" : f.tri)) && (!f.etat || c.etat === f.etat) && (!f.source || c.source === f.source)
+      && (!f.agence || (c.agence || "") === f.agence) && (!f.entite || (c.factureA || "") === f.entite) && (!f.part || PART[f.part][1](c))
       && (!q || slug([c.numero, c.agence, c.contact, c.factureA, c.facture, c.ville, (c.lignes || []).map(l => l.libelle).join(" ")].join(" ")).includes(q)))
       .sort((a, b) => (b._tri || "9").localeCompare(a._tri || "9") || (b.date || "").localeCompare(a.date || ""));
     const tot = rows.reduce((s, c) => s + c._total, 0), totR = rows.reduce((s, c) => s + c._retro, 0);
@@ -682,6 +701,8 @@ body.verrou .wrap { display: none; }
       h("div", { class: "toolbar" },
         h("input", { type: "search", placeholder: "N° de commande, agence, facture, produit…", value: f.q, "aria-label": "Chercher une commande", oninput: e => { f.q = e.target.value; clearTimeout(vCommandes.t); vCommandes.t = setTimeout(() => { render(); const z = $('input[aria-label="Chercher une commande"]'); if (z) { z.focus(); z.setSelectionRange(z.value.length, z.value.length); } }, 250); } }),
         sel("Tous les trimestres", "tri", tris.map(t => [t || "aucun", triFr(t)])), sel("Tous les états", "etat", ETATS), sel("Toutes les origines", "source", SOURCES),
+        sel("Toutes les agences", "agence", valeurs("agence")), sel("Toutes les entités facturées", "entite", valeurs("factureA")), sel("Toutes les commandes", "part", Object.entries(PART).map(([k, v]) => [k, v[0]])),
+        effacer(f, ["q", "tri", "etat", "source", "agence", "entite", "part"]),
         h("button", { class: "btn", onclick: () => exporterCsv("commandes-john-taylor.csv", [["N°", "Date", "Trimestre", "Origine", "Agence", "Facturé à", "Facture", "État", "Total produits HT", "À rétrocéder", "Détail"],
           ...rows.map(c => [c.numero, c.date || "", c._tri, c.source, c.agence || "", c.factureA || "", c.facture || c.factureNum || "", c.etat, r2(c._total), r2(c._retro), (c.lignes || []).map(l => l.quantite + " × " + l.libelle).join(" | ")])]) }, "Exporter"),
         h("button", { class: "btn primary", onclick: () => pCommande(null) }, "+ Commande manuelle")),
@@ -776,8 +797,9 @@ body.verrou .wrap { display: none; }
   }
 
   function vRetro() {
-    const T = C.trimestres;
-    const tot = k => T.reduce((s, t) => s + t[k], 0);
+    const T0 = C.trimestres, f = state.retro;
+    const T = T0.filter(t => (!f.an || (t.tri || "").slice(0, 4) === f.an) && (!f.reste || (f.reste === "du") === (t.total - t.verse > 0.5)));
+    const tot = k => T.reduce((s, t) => s + t[k], 0), tot0 = k => T0.reduce((s, t) => s + t[k], 0);
     const sel = state.retroTri != null ? T.find(t => t.tri === state.retroTri) : null;
     const detail = t => {
       const cmds = db.commandes.filter(c => c._tri === t.tri && c.etat !== "Annulée").sort((a, b) => (a.date || "").localeCompare(b.date || ""));
@@ -789,12 +811,13 @@ body.verrou .wrap { display: none; }
           : h("p", { class: "muted", style: "margin:0" }, "Aucune commande sur ce trimestre."))));
     };
     const out = [
-      h("div", { class: "stats" }, stat(eur(tot("total")), "Total à rétrocéder depuis le début"), stat(eur(tot("verse")), "Déjà reversé au siège"),
-        stat(eur(tot("total") - tot("verse")), "Reste à reverser", tot("total") - tot("verse") > 0.5 ? "alerte" : "ok"), stat(eur(tot("aRegler") + tot("aFacturer")), "Pas encore encaissé (à régler ou à facturer)")),
+      h("div", { class: "stats" }, stat(eur(tot0("total")), "Total à rétrocéder depuis le début"), stat(eur(tot0("verse")), "Déjà reversé au siège"),
+        stat(eur(tot0("total") - tot0("verse")), "Reste à reverser", tot0("total") - tot0("verse") > 0.5 ? "alerte" : "ok"), stat(eur(tot0("aRegler") + tot0("aFacturer")), "Pas encore encaissé (à régler ou à facturer)")),
       h("div", { class: "toolbar" }, h("span", { class: "muted", style: "font-size:13px" }, "Lignes produits HT, hors frais de port, des articles marqués « à rétrocéder ». Cliquez un trimestre pour voir ses factures."), h("span", { class: "spacer" }),
+        choix(f, "an", "Toutes les années", annees(T0.map(t => t.tri))), choix(f, "reste", "Tous les trimestres", [["du", "Avec un reste dû"], ["solde", "Soldés"]]), effacer(f, ["an", "reste"]),
         h("button", { class: "btn", onclick: () => exporterCsv("retrocession-john-taylor.csv", [["Trimestre", "Commandes", "À rétrocéder", "Factures réglées", "À régler", "À facturer", "État inconnu", "Versé", "Reste dû"],
           ...T.map(t => [triFr(t.tri), t.n, r2(t.total), r2(t.regle), r2(t.aRegler), r2(t.aFacturer), r2(t.autre), r2(t.verse), r2(t.total - t.verse)])]) }, "Exporter")),
-      table(["Trimestre", ">Commandes", ">À rétrocéder", ">Factures réglées", ">À régler", ">À facturer", ">Versé au siège", ">Reste dû", ""], T.flatMap(t => [
+      !T.length ? rien("Aucun trimestre ne correspond") : table(["Trimestre", ">Commandes", ">À rétrocéder", ">Factures réglées", ">À régler", ">À facturer", ">Versé au siège", ">Reste dû", ""], T.flatMap(t => [
         h("tr", { class: "clic", "aria-expanded": String(sel === t), title: sel === t ? "Masquer les factures" : "Voir les factures du trimestre", style: sel === t ? "background:var(--hover)" : "",
           onclick: () => { state.retroTri = sel === t ? null : t.tri; render(); document.getElementById("detailTri")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); } },
           h("td", null, h("b", null, (sel === t ? "▾ " : "▸ ") + triFr(t.tri))), h("td", { class: "r" }, t.n), h("td", { class: "r" }, eur(t.total)), h("td", { class: "r" }, eur(t.regle)),
@@ -802,7 +825,7 @@ body.verrou .wrap { display: none; }
           h("td", { class: "r" }, eur(t.verse)), h("td", { class: "r " + (t.total - t.verse > 0.5 ? "neg" : "") }, eur(t.total - t.verse)),
           h("td", { class: "r" }, t.tri ? h("button", { class: "btn small", onclick: e => { e.stopPropagation(); pVersement(t); } }, "Versement") : null)),
         sel === t ? detail(t) : null]).filter(Boolean),
-        h("tr", null, h("td", null, "Total"), h("td", { class: "r" }, tot("n")), h("td", { class: "r" }, eur(tot("total"))), h("td", { class: "r" }, eur(tot("regle"))), h("td", { class: "r" }, eur(tot("aRegler"))),
+        h("tr", null, h("td", null, actif(f, ["an", "reste"]) ? "Total affiché" : "Total"), h("td", { class: "r" }, tot("n")), h("td", { class: "r" }, eur(tot("total"))), h("td", { class: "r" }, eur(tot("regle"))), h("td", { class: "r" }, eur(tot("aRegler"))),
           h("td", { class: "r" }, eur(tot("aFacturer") + tot("autre"))), h("td", { class: "r" }, eur(tot("verse"))), h("td", { class: "r" }, eur(tot("total") - tot("verse"))), h("td"))),
     ];
     return out;
@@ -831,10 +854,13 @@ body.verrou .wrap { display: none; }
   function vAchats() {
     const par = new Map();
     for (const a of db.achats) { const g = par.get(a.devis) || { devis: a.devis, lib: a.libelleDevis || a.devis, lignes: [], total: 0 }; g.lignes.push(a); g.sellsy = g.sellsy || a.sellsyDevisId; g.total += a.totalHT; par.set(a.devis, g); }
-    const groupes = [...par.values()];
+    const tous = [...par.values()];
     const vue = state.achatsVue || "devis";
-    const multi = C.stock.filter(s => s.lots.length);
-    const parProduit = () => h("section", { class: "bloc" }, h("p", { class: "muted", style: "margin:0 0 10px;font-size:13px" }, "Cliquez sur un produit pour voir tous ses achats : dates, quantités et prix."),
+    const f = state.achats, q = slug(f.q);
+    const garde = (a, lib) => (!f.an || String(a.date || "").slice(0, 4) === f.an) && (!q || slug([C.art.get(a.articleId)?.nom, a.devis, lib].join(" ")).includes(q));
+    const groupes = tous.map(g => { const lignes = g.lignes.filter(a => garde(a, g.lib)); return { ...g, lignes, total: lignes.reduce((s, a) => s + a.totalHT, 0) }; }).filter(g => g.lignes.length);
+    const multi = C.stock.filter(s => s.lots.length && (!q || slug(s.a.nom).includes(q)) && (!f.an || s.lots.some(l => String(l.x.date || "").slice(0, 4) === f.an)));
+    const parProduit = () => !multi.length ? rien("Aucun produit ne correspond") : h("section", { class: "bloc" }, h("p", { class: "muted", style: "margin:0 0 10px;font-size:13px" }, "Cliquez sur un produit pour voir tous ses achats : dates, quantités et prix."),
       table(["Article", ">Achats", ">Premier prix", ">Dernier prix", ">Évolution", ">Quantités achetées", "Stock en cours", ""], multi.map(s => { const p = s.lots[0].x, d = s.lots[s.lots.length - 1].x, ev = p.puht ? d.puht / p.puht - 1 : null;
         return h("tr", { class: "clic", title: "Voir l'historique d'achat", onclick: () => pProduit(s) }, h("td", null, s.a.nom), h("td", { class: "r" }, String(s.lots.length)), h("td", { class: "r" }, eur(p.puht)), h("td", { class: "r" }, eur(d.puht)),
           h("td", { class: "r" + (ev > 0.0005 ? " neg" : "") }, s.lots.length < 2 || ev == null || Math.abs(ev) < 0.0005 ? "" : pctFr(ev)), h("td", { class: "r" }, s.lots.map(l => nb(l.x.quantite)).join(" · ")),
@@ -842,10 +868,11 @@ body.verrou .wrap { display: none; }
     return [
       h("div", { class: "toolbar" }, h("span", { class: "muted", style: "font-size:13px" }, "Ce que le siège a commandé et payé : c'est ce qui crée le stock."), h("span", { class: "spacer" }),
         h("button", { class: "btn primary", onclick: () => pAchat(null) }, "+ Achat du siège")),
-      h("div", { class: "stats" }, stat(eur(db.achats.reduce((s, a) => s + a.totalHT, 0)), "Total acheté par le siège (HT)"), stat(String(groupes.length), "Devis ou avenants"), stat(nb(db.achats.reduce((s, a) => s + a.quantite, 0)), "Unités entrées en stock"),
+      h("div", { class: "stats" }, stat(eur(db.achats.reduce((s, a) => s + a.totalHT, 0)), "Total acheté par le siège (HT)"), stat(String(tous.length), "Devis ou avenants"), stat(nb(db.achats.reduce((s, a) => s + a.quantite, 0)), "Unités entrées en stock"),
         stat(eur(C.stock.reduce((s, x) => s + x.valeur, 0)), "Valeur du stock restant")),
       h("div", { class: "tabs", role: "tablist", "aria-label": "Présentation des achats" }, [["devis", "Par devis"], ["produit", "Par produit"]].map(([k, l]) => h("button", { role: "tab", "aria-selected": String(k === vue), onclick: () => { state.achatsVue = k; render(); } }, l))),
-      ...(vue === "produit" ? [parProduit()] : groupes.map(g => h("section", { class: "bloc" }, h("div", { class: "top" }, h("h3", null, lienSellsy("devis", g.sellsy, g.lib)), h("b", { class: "num" }, eur(g.total))),
+      h("div", { class: "toolbar" }, cherche(f, "Chercher un achat", vue === "produit" ? "Chercher un article…" : "Article, n° de devis…"), choix(f, "an", "Toutes les années", annees(db.achats.map(a => a.date))), effacer(f, ["q", "an"])),
+      ...(vue === "produit" ? [parProduit()] : !groupes.length ? [rien("Aucun achat ne correspond")] : groupes.map(g => h("section", { class: "bloc" }, h("div", { class: "top" }, h("h3", null, lienSellsy("devis", g.sellsy, g.lib)), h("b", { class: "num" }, eur(g.total))),
         table(["Article", "Date", ">Quantité", ">PU HT", ">Total HT"], g.lignes.map(a => h("tr", { class: "clic", onclick: () => pAchat(a) }, h("td", null, C.art.get(a.articleId)?.nom || h("span", { class: "neg" }, "Article inconnu")),
           h("td", null, dateFr(a.date)), h("td", { class: "r" }, nb(a.quantite)), h("td", { class: "r" }, eur(a.puht)), h("td", { class: "r" }, eur(a.totalHT)))))))),
     ];
@@ -874,11 +901,18 @@ body.verrou .wrap { display: none; }
     const LIB = { enStock: ["En stock", "suivi en stock", "retiré du stock"], aRetroceder: ["À rétrocéder", "à rétrocéder", "non rétrocédé"], enLigne: ["En ligne", "en ligne sur le site", "hors ligne"] };
     const bascule = (a, k) => h("input", { type: "checkbox", checked: k === "enLigne" ? enLigne(a) : !!a[k], "aria-label": LIB[k][0], style: "width:18px;height:18px;accent-color:var(--magenta)",
       onchange: async e => { const v = e.target.checked; if (await sauver("articles", { ...a, [k]: v }, a.nom + " : " + LIB[k][v ? 1 : 2] + ".")) render(); else e.target.checked = !v; } });
-    const arts = [...db.articles].sort((a, b) => a.categorie.localeCompare(b.categorie, "fr") || a.nom.localeCompare(b.nom, "fr"));
+    const f = state.cat, q = slug(f.q);
+    const STATUT = { stock: ["Suivis en stock", a => !!a.enStock], horsStock: ["Non suivis en stock", a => !a.enStock], retro: ["À rétrocéder", a => !!a.aRetroceder], nonRetro: ["Non rétrocédés", a => !a.aRetroceder],
+      ligne: ["En ligne", a => enLigne(a)], horsLigne: ["Hors ligne", a => !enLigne(a)], absent: ["Absents du nouveau site", a => !(a.woo || []).length], sansPrix: ["Sans prix de vente", a => !a.prixActuel] };
+    const arts = db.articles.filter(a => (!q || slug(a.nom + " " + a.categorie).includes(q)) && (!f.cat || a.categorie === f.cat) && (!f.statut || STATUT[f.statut][1](a)))
+      .sort((a, b) => a.categorie.localeCompare(b.categorie, "fr") || a.nom.localeCompare(b.nom, "fr"));
     return [
       h("div", { class: "toolbar" }, h("span", { class: "muted", style: "font-size:13px" }, "Les articles cochés « en stock » sont suivis ; ceux cochés « à rétrocéder » entrent dans la rétrocession ; « en ligne » indique si le produit est encore proposé sur le site. Le stock restant est calculé par l'outil : achats du siège moins commandes des agences. La colonne « Stock WooCommerce » le compare au stock déclaré sur le site lors du dernier relevé. Les prix et les photos viennent du catalogue WooCommerce du nouveau site ; pour un article qui n'y est pas, ajoutez la photo avec « Modifier »."), h("span", { class: "spacer" }),
         h("button", { class: "btn primary", onclick: () => pArticle(null) }, "+ Article")),
-      h("div", { class: "compact" }, table(["Article", "En\nstock", "À rétro-\ncéder", "En\nligne", ">Stock\nrestant", ">Stock\nWooCommerce", ">Prix de\nvente HT", ">PU achat\nsiège", "Nouveau\nsite", ""], arts.map(a => { const s = C.stock.find(x => x.a.id === a.id), w = a.stockWoo;
+      h("div", { class: "toolbar" }, cherche(f, "Chercher dans le catalogue", "Chercher un article…"), choix(f, "cat", "Toutes les catégories", [...new Set(db.articles.map(a => a.categorie))].sort((a, b) => a.localeCompare(b, "fr"))),
+        choix(f, "statut", "Tous les articles", Object.entries(STATUT).map(([k, v]) => [k, v[0]])), effacer(f, ["q", "cat", "statut"]),
+        h("span", { class: "muted", style: "font-size:13px" }, arts.length + " article" + (arts.length > 1 ? "s" : "") + " sur " + db.articles.length)),
+      !arts.length ? rien("Aucun article ne correspond") : h("div", { class: "compact" }, table(["Article", "En\nstock", "À rétro-\ncéder", "En\nligne", ">Stock\nrestant", ">Stock\nWooCommerce", ">Prix de\nvente HT", ">PU achat\nsiège", "Nouveau\nsite", ""], arts.map(a => { const s = C.stock.find(x => x.a.id === a.id), w = a.stockWoo;
         const ecart = s && w && (w.suivi ? w.quantite !== s.actuel : (w.etat === "instock" ? s.actuel <= 0 : s.actuel > 0));
         const celWoo = !w ? h("span", { class: "muted" }, "—") : w.suivi ? [h("span", { class: ecart ? "neg" : "" }, nb(w.quantite)), h("span", { class: "sub" }, ecart ? "écart de " + nb(w.quantite - s.actuel) : "identique")]
           : [h("span", { class: "tag" }, "non suivi"), h("span", { class: "sub", style: ecart ? "color:var(--magenta)" : "" }, w.etat === "outofstock" ? "en rupture" : "en vente")];
@@ -910,12 +944,17 @@ body.verrou .wrap { display: none; }
   }
 
   function vAgences() {
-    const es = [...db.entites].sort((a, b) => a.sortie - b.sortie || a.agence.localeCompare(b.agence, "fr"));
+    const f = state.ag, q = slug(f.q);
+    const es = db.entites.filter(e => (!q || slug(e.agence + " " + (e.entite || "")).includes(q)) && (!f.fact || e.factureSur === f.fact)
+      && (!f.statut || (f.statut === "sortie" ? !!e.sortie : f.statut === "active" ? !e.sortie : !e.entite))).sort((a, b) => a.sortie - b.sortie || a.agence.localeCompare(b.agence, "fr"));
     const ca = new Map(); for (const c of db.commandes) if (c.agence) { const k = slug(c.agence); ca.set(k, (ca.get(k) || 0) + c._total); }
     return [
       h("div", { class: "toolbar" }, h("span", { class: "muted", style: "font-size:13px" }, "Les agences en propre sont facturées sur JT SA ; les filiales le sont en nom propre. Liste reprise du tableau Monday « Informations de Facturation & Livraison par agence »."), h("span", { class: "spacer" }),
         h("button", { class: "btn primary", onclick: () => pEntite(null) }, "+ Agence")),
-      table(["Agence", "Entité facturée", "Facturation", "Statut", ""], es.map(e => h("tr", null, h("td", null, e.agence), h("td", null, e.entite || h("span", { class: "neg" }, "à renseigner")),
+      h("div", { class: "toolbar" }, cherche(f, "Chercher une agence", "Agence ou entité facturée…"), choix(f, "fact", "Toutes les facturations", [...new Set(db.entites.map(e => e.factureSur).filter(Boolean))].sort()),
+        choix(f, "statut", "Tous les statuts", [["active", "Dans le réseau"], ["sortie", "Sorties du réseau"], ["incomplet", "Entité à renseigner"]]), effacer(f, ["q", "fact", "statut"]),
+        h("span", { class: "muted", style: "font-size:13px" }, es.length + " agence" + (es.length > 1 ? "s" : "") + " sur " + db.entites.length)),
+      !es.length ? rien("Aucune agence ne correspond") : table(["Agence", "Entité facturée", "Facturation", "Statut", ""], es.map(e => h("tr", null, h("td", null, e.agence), h("td", null, e.entite || h("span", { class: "neg" }, "à renseigner")),
         h("td", null, h("span", { class: "tag" }, e.factureSur)), h("td", null, e.sortie ? h("span", { class: "tag alerte" }, "sortie du réseau") : h("span", { class: "muted" }, e.typeMonday || "")),
         h("td", { class: "r" }, h("button", { class: "btn small", onclick: () => pEntite(e) }, "Modifier"))))),
     ];
@@ -935,9 +974,13 @@ body.verrou .wrap { display: none; }
 
   function vControles() {
     if (!C.controles.length) return [h("div", { class: "empty" }, h("strong", null, "Tout est en ordre"), "Aucune commande non facturée, aucun stock négatif, aucune rétrocession en retard.")];
-    const par = new Map(); for (const c of C.controles) { const g = par.get(c.type) || []; g.push(c); par.set(c.type, g); }
-    const ouvrir = c => () => { if (c.cible.cmd) pCommande(db.commandes.find(x => x.id === c.cible.cmd)); else if (c.cible.produit) pProduit(C.stock.find(x => x.a.id === c.cible.produit)); else if (c.cible.stock) { state.stock.q = C.art.get(c.cible.stock).nom; state.stock.cat = ""; state.stock.vue = "suivi"; go("stock"); } else if (c.cible.retro) { state.retroTri = c.cible.retro; go("retro"); } };
-    return [h("p", { class: "muted", style: "margin:0" }, C.controles.length + " points à vérifier. Cette liste se vide au fur et à mesure des corrections ; cliquez une ligne pour l'ouvrir."),
+    const f = state.ctrl, q = slug(f.q), types = [...new Set(C.controles.map(c => c.type))];
+    const vus = C.controles.filter(c => (!f.type || c.type === f.type) && (!q || slug(c.texte).includes(q)));
+    const par = new Map(); for (const c of vus) { const g = par.get(c.type) || []; g.push(c); par.set(c.type, g); }
+    const ouvrir = c => () => { if (c.cible.cmd) pCommande(db.commandes.find(x => x.id === c.cible.cmd)); else if (c.cible.produit) pProduit(C.stock.find(x => x.a.id === c.cible.produit)); else if (c.cible.stock) { state.stock.q = C.art.get(c.cible.stock).nom; state.stock.cat = state.stock.niveau = state.stock.ligne = ""; state.stock.vue = "suivi"; go("stock"); } else if (c.cible.retro) { state.retroTri = c.cible.retro; go("retro"); } };
+    return [h("p", { class: "muted", style: "margin:0" }, C.controles.length + " points à vérifier" + (vus.length !== C.controles.length ? ", dont " + vus.length + " affichés" : "") + ". Cette liste se vide au fur et à mesure des corrections ; cliquez une ligne pour l'ouvrir."),
+      h("div", { class: "toolbar" }, cherche(f, "Chercher un point à vérifier", "N° de commande, article, agence…"), choix(f, "type", "Tous les types de contrôle", types), effacer(f, ["q", "type"])),
+      ...(vus.length ? [] : [rien("Aucun point ne correspond")]),
       ...[...par.entries()].map(([type, lst]) => h("section", { class: "bloc" }, h("div", { class: "top" }, h("h3", null, type), h("span", { class: "pill" + (lst[0].grave ? "" : " zero") }, lst.length)),
         table(["À vérifier"], lst.map(c => h("tr", { class: "clic", onclick: ouvrir(c) }, h("td", null, c.texte))))))];
   }
