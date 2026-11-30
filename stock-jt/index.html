@@ -780,7 +780,7 @@ body.verrou .wrap { display: none; }
         champ("N° de facture Sellsy", i("facture", { placeholder: "ex. F-20261124-27026" })), champ("État de la facture", s("etat", ETATS)), liens,
         h("label", { class: "check field full" }, excl, "Ne pas compter dans la rétrocession (ex. convention offerte par le siège)"),
         h("label", { class: "check field full" }, h("input", { type: "checkbox", checked: !!d.remiseSmartform, onchange: e => d.remiseSmartform = e.target.checked }), "Remise Smartform (prix remisés accordés par JT SA : l'écart avec le prix habituel est normal)"),
-        h("label", { class: "check field full" }, h("input", { type: "checkbox", checked: !!d.factureVerifiee, onchange: e => d.factureVerifiee = e.target.checked }), "Facture vérifiée (l'écart avec la facture Sellsy est normal, par exemple un produit hors stock facturé sur la même ligne)"),
+        h("label", { class: "check field full" }, h("input", { type: "checkbox", checked: !!d.factureVerifiee, onchange: e => d.factureVerifiee = e.target.checked }), "Facture vérifiée"),
         h("label", { class: "check field full" }, h("input", { type: "checkbox", checked: !!d.erreurMontant, onchange: e => d.erreurMontant = e.target.checked }), "Erreur de montant facturation (le montant facturé est faux : la commande ressort en couleur dans tout l'outil)"),
         h("div", { class: "field full" }, h("label", null, "Note"), h("textarea", { value: d.note || "", oninput: e => d.note = e.target.value }))),
       h("div", null, h("h2", { style: "margin-bottom:8px" }, "Produits (hors frais de port)"),
