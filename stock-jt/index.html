@@ -205,7 +205,7 @@ body.verrou .wrap { display: none; }
     projectId: "smartshop-catalogues", storageBucket: "smartshop-catalogues.firebasestorage.app",
     messagingSenderId: "161620663653", appId: "1:161620663653:web:8a89f06f89597b57d9d58c"};
   // Données : Firestore, stock_jt/base/<collection>. Accès externes : stock_jt_acces/<e-mail>.
-  const COLS = ["articles", "achats", "commandes", "entites", "inventaires", "versements"];
+  const COLS = ["articles", "achats", "commandes", "entites", "inventaires", "versements", "archives"];
   const ETATS = ["À facturer", "À régler", "Réglé", "Non rétrocédé", "Annulée", "Inconnu"];
   const ETAT_C = { "À facturer": "var(--magenta)", "À régler": "var(--warn)", "Réglé": "var(--green)", "Non rétrocédé": "var(--muted)", "Annulée": "var(--muted)", "Inconnu": "var(--cyan)" };
   const SOURCES = ["Nouveau site", "Ancien site", "Hors site"];
@@ -247,7 +247,7 @@ body.verrou .wrap { display: none; }
   const db = Object.fromEntries(COLS.map(c => [c, []])); db.acces = [];
   const state = { tab: location.hash.slice(1) || "synthese", me: null, refus: false, loaded: false,
     cmd: { q: "", tri: "", etat: "", source: "", agence: "", entite: "", part: "" }, stock: { q: "", cat: "", niveau: "", ligne: "", vue: "theorique" }, retroTri: null,
-    retro: { an: "", reste: "" }, achats: { q: "", an: "" }, cat: { q: "", cat: "", statut: "" }, ag: { q: "", fact: "", statut: "" }, ctrl: { q: "", type: "" } };
+    retro: { an: "", reste: "" }, achats: { q: "", an: "" }, cat: { q: "", cat: "", statut: "" }, ag: { q: "", fact: "", statut: "" }, ctrl: { q: "", type: "", arch: "" } };
   let fs = null;
   const store = LOCAL ? {
     async load() { const d = JSON.parse(localStorage.getItem("stockjt-local") || "{}"); for (const c of [...COLS, "acces"]) db[c] = d[c] || []; },
@@ -342,7 +342,7 @@ body.verrou .wrap { display: none; }
     } catch (e) { console.error("Sauvegardes", e); S.erreur = e.code || e.message || "erreur"; }
     if (state.tab === "reglages" && !$("#overlay").children.length) render();
   }
-  const libelle = (col, d) => !d ? "" : col === "commandes" ? "Commande " + (d.numero || d.id) : col === "articles" ? "Article " + (d.nom || d.id)
+  const libelle = (col, d) => !d ? "" : col === "archives" ? "Contrôle archivé · " + (d.texte || d.id) : col === "commandes" ? "Commande " + (d.numero || d.id) : col === "articles" ? "Article " + (d.nom || d.id)
     : col === "achats" ? "Achat du siège " + (d.devis || "") + " · " + (db.articles.find(a => a.id === d.articleId)?.nom || d.libelleDevis || "")
     : col === "entites" ? "Agence " + (d.agence || d.id) : col === "inventaires" ? "Comptage · " + (db.articles.find(a => a.id === d.articleId)?.nom || "")
     : col === "versements" ? "Versement " + (d.trimestre || "") : col === "acces" ? "Accès " + d.id : d.id;
@@ -434,7 +434,10 @@ body.verrou .wrap { display: none; }
     }).sort((x, y) => x.a.nom.localeCompare(y.a.nom, "fr"));
     const trimestres = [...tris.values()].sort((x, y) => (y.tri || "0").localeCompare(x.tri || "0"));
     C = { art, stock, trimestres, controles: [] };
-    C.controles = controler();
+    // Contrôles archivés (« traité ») : repérés par leur type, leur cible et leur texte. Si la situation change, le texte change et le contrôle revient.
+    const archives = new Set((db.archives || []).map(a => a.id)), tous = controler();
+    for (const c of tous) c.cle = cleControle(c);
+    C.controles = tous.filter(c => !archives.has(c.cle)); C.archives = tous.filter(c => archives.has(c.cle));
     return C;
   }
   const nomDevis = x => x.devis === "STOCK-JT" ? "stock apporté par John Taylor" : "devis " + x.devis;
@@ -978,17 +981,28 @@ body.verrou .wrap { display: none; }
         if (await sauver("entites", d)) { fermer(); render(); } }, "primary"]]);
   }
 
+  // Empreinte courte et stable d'un contrôle (cyrb53), utilisée comme identifiant de son archive.
+  const cleControle = c => { const t = c.type + "|" + JSON.stringify(c.cible) + "|" + c.texte.replace(/depuis \d+ jours/, "");   // le nombre de jours change chaque jour let a = 0xdeadbeef, b = 0x41c6ce57;
+    for (let i = 0; i < t.length; i++) { const k = t.charCodeAt(i); a = Math.imul(a ^ k, 2654435761); b = Math.imul(b ^ k, 1597334677); }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return "ctl-" + (4294967296 * (2097151 & b) + (a >>> 0)).toString(36); };
   function vControles() {
-    if (!C.controles.length) return [h("div", { class: "empty" }, h("strong", null, "Tout est en ordre"), "Aucune commande non facturée, aucun stock négatif, aucune rétrocession en retard.")];
-    const f = state.ctrl, q = slug(f.q), types = [...new Set(C.controles.map(c => c.type))];
-    const vus = C.controles.filter(c => (!f.type || c.type === f.type) && (!q || slug(c.texte).includes(q)));
+    const f = state.ctrl, q = slug(f.q), source = f.arch ? C.archives : C.controles;
+    const bascule = C.archives.length || f.arch ? h("button", { class: "btn", onclick: () => { f.arch = f.arch ? "" : "1"; render(); } }, f.arch ? "Revenir aux points à vérifier" : "Voir les contrôles archivés (" + C.archives.length + ")") : null;
+    if (!source.length) return [h("div", { class: "empty" }, h("strong", null, f.arch ? "Aucun contrôle archivé" : "Tout est en ordre"), f.arch ? "Les contrôles archivés apparaissent ici." : C.archives.length ? "Tous les points restants ont été archivés." : "Aucune commande non facturée, aucun stock négatif, aucune rétrocession en retard."), bascule ? h("div", { class: "toolbar" }, bascule) : null].filter(Boolean);
+    const types = [...new Set(source.map(c => c.type))];
+    const vus = source.filter(c => (!f.type || c.type === f.type) && (!q || slug(c.texte).includes(q)));
+    const archiver = c => async e => { e.stopPropagation(); if (await sauver("archives", { id: c.cle, type: c.type, texte: c.texte, date: new Date().toISOString(), par: state.me.email }, "Contrôle archivé.")) render(); };
+    const retablir = c => async e => { e.stopPropagation(); if (await supprimer("archives", c.cle, "Contrôle rétabli.")) render(); };
     const par = new Map(); for (const c of vus) { const g = par.get(c.type) || []; g.push(c); par.set(c.type, g); }
     const ouvrir = c => () => { if (c.cible.cmd) pCommande(db.commandes.find(x => x.id === c.cible.cmd)); else if (c.cible.produit) pProduit(C.stock.find(x => x.a.id === c.cible.produit)); else if (c.cible.stock) { state.stock.q = C.art.get(c.cible.stock).nom; state.stock.cat = state.stock.niveau = state.stock.ligne = ""; state.stock.vue = "suivi"; go("stock"); } else if (c.cible.retro) { state.retroTri = c.cible.retro; go("retro"); } };
-    return [h("p", { class: "muted", style: "margin:0" }, C.controles.length + " points à vérifier" + (vus.length !== C.controles.length ? ", dont " + vus.length + " affichés" : "") + ". Cette liste se vide au fur et à mesure des corrections ; cliquez une ligne pour l'ouvrir."),
-      h("div", { class: "toolbar" }, cherche(f, "Chercher un point à vérifier", "N° de commande, article, agence…"), choix(f, "type", "Tous les types de contrôle", types), effacer(f, ["q", "type"])),
+    return [h("p", { class: "muted", style: "margin:0" }, f.arch ? source.length + " contrôles archivés" + (vus.length !== source.length ? ", dont " + vus.length + " affichés" : "") + ". « Rétablir » les remet dans les points à vérifier."
+        : source.length + " points à vérifier" + (vus.length !== source.length ? ", dont " + vus.length + " affichés" : "") + ". Cette liste se vide au fur et à mesure des corrections ; cliquez une ligne pour l'ouvrir, ou « Archiver » quand le point a été traité."),
+      h("div", { class: "toolbar" }, cherche(f, "Chercher un point à vérifier", "N° de commande, article, agence…"), choix(f, "type", "Tous les types de contrôle", types), effacer(f, ["q", "type"]), h("span", { class: "spacer" }), bascule),
       ...(vus.length ? [] : [rien("Aucun point ne correspond")]),
       ...[...par.entries()].map(([type, lst]) => h("section", { class: "bloc" }, h("div", { class: "top" }, h("h3", null, type), h("span", { class: "pill" + (lst[0].grave ? "" : " zero") }, lst.length)),
-        table(["À vérifier"], lst.map(c => h("tr", { class: "clic" + (c.cible.cmd && db.commandes.find(x => x.id === c.cible.cmd)?.erreurMontant ? " erreur" : ""), onclick: ouvrir(c) }, h("td", null, c.texte))))))];
+        table([f.arch ? "Archivé" : "À vérifier", ""], lst.map(c => h("tr", { class: "clic" + (c.cible.cmd && db.commandes.find(x => x.id === c.cible.cmd)?.erreurMontant ? " erreur" : ""), onclick: ouvrir(c) }, h("td", null, c.texte),
+          h("td", { class: "r", style: "white-space:nowrap;width:1%" }, f.arch ? h("button", { class: "btn small", title: "Remettre dans les points à vérifier", onclick: retablir(c) }, "Rétablir") : h("button", { class: "btn small", title: "Retirer ce point de la liste : il a été traité", onclick: archiver(c) }, "Archiver")))))))];
   }
 
   // Liens Sellsy : une tâche programmée (hors de la page) relie chaque heure factures et devis Sellsy aux fiches.
