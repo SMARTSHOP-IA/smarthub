@@ -981,8 +981,8 @@ body.verrou .wrap { display: none; }
         if (await sauver("entites", d)) { fermer(); render(); } }, "primary"]]);
   }
 
-  // Empreinte courte et stable d'un contrôle (cyrb53), utilisée comme identifiant de son archive.
-  const cleControle = c => { const t = c.type + "|" + JSON.stringify(c.cible) + "|" + c.texte.replace(/depuis \d+ jours/, "");   // le nombre de jours change chaque jour let a = 0xdeadbeef, b = 0x41c6ce57;
+  // Empreinte courte et stable d'un contrôle (cyrb53), utilisée comme identifiant de son archive. Le nombre de jours, qui change chaque jour, est ignoré.
+  const cleControle = c => { const t = c.type + "|" + JSON.stringify(c.cible) + "|" + c.texte.replace(/depuis \d+ jours/, ""); let a = 0xdeadbeef, b = 0x41c6ce57;
     for (let i = 0; i < t.length; i++) { const k = t.charCodeAt(i); a = Math.imul(a ^ k, 2654435761); b = Math.imul(b ^ k, 1597334677); }
     a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
     return "ctl-" + (4294967296 * (2097151 & b) + (a >>> 0)).toString(36); };
