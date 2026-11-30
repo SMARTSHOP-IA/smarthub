@@ -106,6 +106,9 @@ tr:last-child td { border-bottom: 0; }
 td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 tbody tr.clic { cursor: pointer; }
 tbody tr.clic:hover { background: var(--hover); }
+/* Commande marquée « Erreur de montant facturation » : la ligne ressort partout où la commande apparaît. */
+tbody tr.erreur { background: color-mix(in srgb, var(--magenta) 11%, transparent); box-shadow: inset 4px 0 0 var(--magenta); }
+tbody tr.erreur.clic:hover { background: color-mix(in srgb, var(--magenta) 18%, transparent); }
 tfoot td { font-weight: 600; border-top: 2px solid var(--line); border-bottom: 0; }
 td .sub { color: var(--muted); font-size: 12.5px; display: block; }
 .vig { display: inline-grid; place-items: center; position: relative; flex: none; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); color: var(--muted); font: 600 14px var(--display); overflow: hidden; vertical-align: middle; }
@@ -474,6 +477,7 @@ body.verrou .wrap { display: none; }
       }
       if (c.importAuto && c.monday && c.monday.present === false && (age == null || age >= 1)) add("Commande absente de Monday", false, nom + " vient du nouveau site mais n'a pas été trouvée sur les tableaux Monday John Taylor.", cible);
       if ((c.importAuto || c.sellsyDetail) && c.sellsyDetail?.type !== "produits" && c.sellsyMontantHT != null && !c.lignesHorsCatalogue && !c.factureVerifiee && Math.abs(c.sellsyMontantHT - c._total) > 0.01) add("Écart avec la facture Sellsy", true, nom + " : " + eur(c._total) + " de produits dans l'outil, " + eur(c.sellsyMontantHT) + " hors port sur la facture " + (c.facture || "") + ".", cible);
+      if (c.erreurMontant) add("Erreur de montant facturation", true, nom + " : montant facturé à corriger" + (c.facture || c.factureNum ? " sur la facture " + (c.facture || c.factureNum) : "") + (c.note ? " (" + c.note + ")" : "") + ".", cible);
       if (c.ecartSite) add("Écart site / facture", false, nom + " : " + eur(c.ecartSite.site) + " sur le site, " + eur(c.ecartSite.facture) + " facturés. Les lignes suivent la facture.", cible);
     }
     for (const s of C.stock) {
@@ -668,7 +672,7 @@ body.verrou .wrap { display: none; }
           h("tr", null, h("td", { colSpan: 2 }, "Total"), h("td", { class: "r" }, nb(s.achete)), h("td", { class: "r" }, s.pmp ? eur(s.pmp) : ""), h("td"), h("td", { class: "r" }, eur(s.valAchat)), h("td")))
           : h("p", { class: "muted", style: "margin:0" }, "Aucun achat du siège enregistré : le stock de cet article part de zéro.")),
       h("div", null, h("h2", { style: "margin-bottom:8px" }, "Commandes des agences (" + comptees.length + ")"),
-        lignes.length ? table(["Date", "N°", "Agence", ">Qté", ">PU HT", ">Total HT", "État"], lignes.map(({ c, l }) => h("tr", { class: "clic", title: "Ouvrir la commande", style: c.etat === "Annulée" ? "opacity:.55" : "", onclick: () => pCommande(c) },
+        lignes.length ? table(["Date", "N°", "Agence", ">Qté", ">PU HT", ">Total HT", "État"], lignes.map(({ c, l }) => h("tr", { class: "clic" + (c.erreurMontant ? " erreur" : ""), title: c.erreurMontant ? "Erreur de montant facturation. Ouvrir la commande" : "Ouvrir la commande", style: c.etat === "Annulée" ? "opacity:.55" : "", onclick: () => pCommande(c) },
           h("td", { style: "white-space:nowrap" }, c.date ? dateFr(c.date) : h("span", { class: "muted" }, triFr(c._tri))), h("td", null, c.numero, l.libelle && l.libelle !== a.nom ? h("span", { class: "sub" }, l.libelle) : null), h("td", null, c.agence || c.ville || "—", c.factureA ? h("span", { class: "sub" }, c.factureA) : null),
           h("td", { class: "r" }, nb(l.quantite)), h("td", { class: "r" }, eur(l.puht)), h("td", { class: "r" }, eur(l.totalHT)), h("td", null, etatEl(c.etat)))),
           h("tr", null, h("td", { colSpan: 3 }, "Total hors commandes annulées"), h("td", { class: "r" }, nb(comptees.reduce((t, x) => t + (x.l.quantite || 0), 0))), h("td"), h("td", { class: "r" }, eur(comptees.reduce((t, x) => t + (x.l.totalHT || 0), 0))), h("td")))
@@ -690,7 +694,7 @@ body.verrou .wrap { display: none; }
     const f = state.cmd, q = slug(f.q);
     const tris = [...new Set(db.commandes.map(c => c._tri))].sort().reverse();
     const valeurs = k => [...new Set(db.commandes.map(c => c[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
-    const PART = { remise: ["Remise Smartform", c => !!c.remiseSmartform], mensuelle: ["Facture mensuelle", c => !!c.factureMensuelle], verifiee: ["Facture vérifiée", c => !!c.factureVerifiee], identifier: ["Produits à identifier", c => !!c._sansArticle], exclue: ["Exclue de la rétrocession", c => !!c.retroExclue] };
+    const PART = { remise: ["Remise Smartform", c => !!c.remiseSmartform], mensuelle: ["Facture mensuelle", c => !!c.factureMensuelle], verifiee: ["Facture vérifiée", c => !!c.factureVerifiee], erreur: ["Erreur de montant facturation", c => !!c.erreurMontant], identifier: ["Produits à identifier", c => !!c._sansArticle], exclue: ["Exclue de la rétrocession", c => !!c.retroExclue] };
     const rows = db.commandes.filter(c => (!f.tri || c._tri === (f.tri === "aucun" ? "" : f.tri)) && (!f.etat || c.etat === f.etat) && (!f.source || c.source === f.source)
       && (!f.agence || (c.agence || "") === f.agence) && (!f.entite || (c.factureA || "") === f.entite) && (!f.part || PART[f.part][1](c))
       && (!q || slug([c.numero, c.agence, c.contact, c.factureA, c.facture, c.ville, (c.lignes || []).map(l => l.libelle).join(" ")].join(" ")).includes(q)))
@@ -707,10 +711,10 @@ body.verrou .wrap { display: none; }
           ...rows.map(c => [c.numero, c.date || "", c._tri, c.source, c.agence || "", c.factureA || "", c.facture || c.factureNum || "", c.etat, r2(c._total), r2(c._retro), (c.lignes || []).map(l => l.quantite + " × " + l.libelle).join(" | ")])]) }, "Exporter"),
         h("button", { class: "btn primary", onclick: () => pCommande(null) }, "+ Commande manuelle")),
       rows.length ? table(["N°", "Date", "Agence", "Produits", "Facture", "État", ">Produits HT", ">À rétrocéder"], rows.slice(0, 400).map(c =>
-        h("tr", { class: "clic", onclick: () => pCommande(c) },
+        h("tr", { class: "clic" + (c.erreurMontant ? " erreur" : ""), onclick: () => pCommande(c) },
           h("td", null, lienSellsy("devis", c.sellsyDevisId, c.numero), h("span", { class: "sub" }, c.source)), h("td", null, dateFr(c.date), h("span", { class: "sub" }, triFr(c._tri))),
           h("td", null, c.agence || c.ville || "—", h("span", { class: "sub" }, c.factureA || "")),
-          h("td", null, (c.lignes || []).length + " ligne" + ((c.lignes || []).length > 1 ? "s" : ""), c._sansArticle ? h("span", { class: "sub neg" }, c._sansArticle + " à identifier") : null, c.remiseSmartform ? h("span", { class: "sub" }, "Remise Smartform") : null),
+          h("td", null, (c.lignes || []).length + " ligne" + ((c.lignes || []).length > 1 ? "s" : ""), c._sansArticle ? h("span", { class: "sub neg" }, c._sansArticle + " à identifier") : null, c.remiseSmartform ? h("span", { class: "sub" }, "Remise Smartform") : null, c.erreurMontant ? h("span", { class: "sub neg" }, "Erreur de montant facturation") : null),
           h("td", null, lienFacture(c)), h("td", null, etatEl(c.etat)),
           h("td", { class: "r" }, eur(c._total)), h("td", { class: "r" }, c.retroExclue ? h("span", { class: "tag" }, "exclue") : eur(c._retro)))),
         h("tr", null, h("td", { colSpan: 6 }, rows.length + " commandes" + (rows.length > 400 ? " (400 affichées, affinez le filtre)" : "")), h("td", { class: "r" }, eur(tot)), h("td", { class: "r" }, eur(totR))))
@@ -777,6 +781,7 @@ body.verrou .wrap { display: none; }
         h("label", { class: "check field full" }, excl, "Ne pas compter dans la rétrocession (ex. convention offerte par le siège)"),
         h("label", { class: "check field full" }, h("input", { type: "checkbox", checked: !!d.remiseSmartform, onchange: e => d.remiseSmartform = e.target.checked }), "Remise Smartform (prix remisés accordés par JT SA : l'écart avec le prix habituel est normal)"),
         h("label", { class: "check field full" }, h("input", { type: "checkbox", checked: !!d.factureVerifiee, onchange: e => d.factureVerifiee = e.target.checked }), "Facture vérifiée (l'écart avec la facture Sellsy est normal, par exemple un produit hors stock facturé sur la même ligne)"),
+        h("label", { class: "check field full" }, h("input", { type: "checkbox", checked: !!d.erreurMontant, onchange: e => d.erreurMontant = e.target.checked }), "Erreur de montant facturation (le montant facturé est faux : la commande ressort en couleur dans tout l'outil)"),
         h("div", { class: "field full" }, h("label", null, "Note"), h("textarea", { value: d.note || "", oninput: e => d.note = e.target.value }))),
       h("div", null, h("h2", { style: "margin-bottom:8px" }, "Produits (hors frais de port)"),
         h("div", { class: "scroll" }, h("table", { class: "lignes" }, h("thead", null, h("tr", null, ["Article", "Quantité", "PU HT", "Total HT", ""].map(t => h("th", null, t)))), tbody,
@@ -806,7 +811,7 @@ body.verrou .wrap { display: none; }
       const cmds = db.commandes.filter(c => c._tri === t.tri && c.etat !== "Annulée").sort((a, b) => (a.date || "").localeCompare(b.date || ""));
       return h("tr", { id: "detailTri" }, h("td", { colSpan: 9, style: "padding:14px;background:var(--bg)" }, h("section", { class: "bloc" },
         h("div", { class: "top" }, h("h3", null, "Factures de " + triFr(t.tri) + " (" + cmds.length + " commandes)"), h("button", { class: "btn small", onclick: () => { state.retroTri = null; render(); } }, "Fermer")),
-        cmds.length ? table(["N°", "Date", "Agence", "Facturé à", "Facture", "État", ">À rétrocéder"], cmds.map(c => h("tr", { class: "clic", onclick: () => pCommande(c) },
+        cmds.length ? table(["N°", "Date", "Agence", "Facturé à", "Facture", "État", ">À rétrocéder"], cmds.map(c => h("tr", { class: "clic" + (c.erreurMontant ? " erreur" : ""), title: c.erreurMontant ? "Erreur de montant facturation" : "", onclick: () => pCommande(c) },
           h("td", null, c.numero), h("td", null, dateFr(c.date)), h("td", null, c.agence || "—"), h("td", null, c.factureA || "—"), h("td", null, lienFacture(c)), h("td", null, etatEl(c.etat)),
           h("td", { class: "r" }, c.retroExclue ? h("span", { class: "tag" }, "exclue") : eur(c._retro)))))
           : h("p", { class: "muted", style: "margin:0" }, "Aucune commande sur ce trimestre."))));
@@ -983,7 +988,7 @@ body.verrou .wrap { display: none; }
       h("div", { class: "toolbar" }, cherche(f, "Chercher un point à vérifier", "N° de commande, article, agence…"), choix(f, "type", "Tous les types de contrôle", types), effacer(f, ["q", "type"])),
       ...(vus.length ? [] : [rien("Aucun point ne correspond")]),
       ...[...par.entries()].map(([type, lst]) => h("section", { class: "bloc" }, h("div", { class: "top" }, h("h3", null, type), h("span", { class: "pill" + (lst[0].grave ? "" : " zero") }, lst.length)),
-        table(["À vérifier"], lst.map(c => h("tr", { class: "clic", onclick: ouvrir(c) }, h("td", null, c.texte))))))];
+        table(["À vérifier"], lst.map(c => h("tr", { class: "clic" + (c.cible.cmd && db.commandes.find(x => x.id === c.cible.cmd)?.erreurMontant ? " erreur" : ""), onclick: ouvrir(c) }, h("td", null, c.texte))))))];
   }
 
   // Liens Sellsy : une tâche programmée (hors de la page) relie chaque heure factures et devis Sellsy aux fiches.
