@@ -462,18 +462,18 @@ body.verrou .wrap { display: none; }
         const parArt = (ls, m = new Map()) => { for (const l of ls || []) if (l.articleId) m.set(l.articleId, (m.get(l.articleId) || 0) + (l.totalHT != null ? l.totalHT : l.quantite * l.puht)); return m; };
         const fa = parArt(c.sellsyDetail.lignes), ou = parArt(c.lignes), ecarts = [];
         for (const [id, t] of fa) { const n = C.art.get(id)?.nom || id; if (!ou.has(id)) ecarts.push(n + " absent de la commande (" + eur(t) + " sur la facture)"); else if (Math.abs(ou.get(id) - t) > 0.02) ecarts.push(n + " : " + eur(ou.get(id)) + " dans l'outil, " + eur(t) + " sur la facture"); }
-        if (ecarts.length) add("Écart avec la facture Sellsy", true, nom + ", facture " + (c.sellsyDetail.facture || "") + " : " + ecarts.join(" ; ") + ".", cible);
+        if (ecarts.length && !c.factureVerifiee) add("Écart avec la facture Sellsy", true, nom + ", facture " + (c.sellsyDetail.facture || "") + " : " + ecarts.join(" ; ") + ".", cible);
       } else if (c.sellsyDetail) {
         const sd = c.sellsyDetail, simple = t => String(t || "").normalize("NFD").replace(/[^a-zA-Z0-9]+/g, "").toLowerCase();
         const qF = (sd.lignes || []).map(l => l.quantite).filter(q => q != null).sort((a, b) => a - b), qO = (c.lignes || []).map(l => Number(l.quantite) || 0).filter(q => q).sort((a, b) => a - b);
         const reste = qF.slice(), absentes = qO.filter(q => { const i = reste.indexOf(q); if (i < 0) return true; reste.splice(i, 1); return false; });
         // La facture peut compter en lots (5 lots de 10 stylos) : si le total concorde, les quantités de l'outil, en unités, font foi.
-        if (qF.length && qF.length === sd.lignes.length && absentes.length && c.sellsyMontantHT != null && Math.abs(c.sellsyMontantHT - c._total) > 0.01) add("Quantités différentes de la facture", true, nom + " : la facture " + (sd.facture || "") + " indique " + (sd.lignes || []).map(l => l.libelle + " x " + l.quantite).join(", ") + ".", cible);
+        if (!c.factureVerifiee && qF.length && qF.length === sd.lignes.length && absentes.length && c.sellsyMontantHT != null && Math.abs(c.sellsyMontantHT - c._total) > 0.01) add("Quantités différentes de la facture", true, nom + " : la facture " + (sd.facture || "") + " indique " + (sd.lignes || []).map(l => l.libelle + " x " + l.quantite).join(", ") + ".", cible);
         const aF = simple(sd.agence), aO = simple(c.agence);
         if (aF && aO && !aF.includes(aO) && !aO.includes(aF)) add("Agence différente sur la facture", false, nom + " : « " + c.agence + " » dans l'outil, « " + sd.agence + " » sur la facture " + (sd.facture || "") + ".", cible);
       }
       if (c.importAuto && c.monday && c.monday.present === false && (age == null || age >= 1)) add("Commande absente de Monday", false, nom + " vient du nouveau site mais n'a pas été trouvée sur les tableaux Monday John Taylor.", cible);
-      if ((c.importAuto || c.sellsyDetail) && c.sellsyDetail?.type !== "produits" && c.sellsyMontantHT != null && !c.lignesHorsCatalogue && Math.abs(c.sellsyMontantHT - c._total) > 0.01) add("Écart avec la facture Sellsy", true, nom + " : " + eur(c._total) + " de produits dans l'outil, " + eur(c.sellsyMontantHT) + " hors port sur la facture " + (c.facture || "") + ".", cible);
+      if ((c.importAuto || c.sellsyDetail) && c.sellsyDetail?.type !== "produits" && c.sellsyMontantHT != null && !c.lignesHorsCatalogue && !c.factureVerifiee && Math.abs(c.sellsyMontantHT - c._total) > 0.01) add("Écart avec la facture Sellsy", true, nom + " : " + eur(c._total) + " de produits dans l'outil, " + eur(c.sellsyMontantHT) + " hors port sur la facture " + (c.facture || "") + ".", cible);
       if (c.ecartSite) add("Écart site / facture", false, nom + " : " + eur(c.ecartSite.site) + " sur le site, " + eur(c.ecartSite.facture) + " facturés. Les lignes suivent la facture.", cible);
     }
     for (const s of C.stock) {
@@ -690,7 +690,7 @@ body.verrou .wrap { display: none; }
     const f = state.cmd, q = slug(f.q);
     const tris = [...new Set(db.commandes.map(c => c._tri))].sort().reverse();
     const valeurs = k => [...new Set(db.commandes.map(c => c[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
-    const PART = { remise: ["Remise Smartform", c => !!c.remiseSmartform], mensuelle: ["Facture mensuelle", c => !!c.factureMensuelle], identifier: ["Produits à identifier", c => !!c._sansArticle], exclue: ["Exclue de la rétrocession", c => !!c.retroExclue] };
+    const PART = { remise: ["Remise Smartform", c => !!c.remiseSmartform], mensuelle: ["Facture mensuelle", c => !!c.factureMensuelle], verifiee: ["Facture vérifiée", c => !!c.factureVerifiee], identifier: ["Produits à identifier", c => !!c._sansArticle], exclue: ["Exclue de la rétrocession", c => !!c.retroExclue] };
     const rows = db.commandes.filter(c => (!f.tri || c._tri === (f.tri === "aucun" ? "" : f.tri)) && (!f.etat || c.etat === f.etat) && (!f.source || c.source === f.source)
       && (!f.agence || (c.agence || "") === f.agence) && (!f.entite || (c.factureA || "") === f.entite) && (!f.part || PART[f.part][1](c))
       && (!q || slug([c.numero, c.agence, c.contact, c.factureA, c.facture, c.ville, (c.lignes || []).map(l => l.libelle).join(" ")].join(" ")).includes(q)))
@@ -776,6 +776,7 @@ body.verrou .wrap { display: none; }
         champ("N° de facture Sellsy", i("facture", { placeholder: "ex. F-20261124-27026" })), champ("État de la facture", s("etat", ETATS)), liens,
         h("label", { class: "check field full" }, excl, "Ne pas compter dans la rétrocession (ex. convention offerte par le siège)"),
         h("label", { class: "check field full" }, h("input", { type: "checkbox", checked: !!d.remiseSmartform, onchange: e => d.remiseSmartform = e.target.checked }), "Remise Smartform (prix remisés accordés par JT SA : l'écart avec le prix habituel est normal)"),
+        h("label", { class: "check field full" }, h("input", { type: "checkbox", checked: !!d.factureVerifiee, onchange: e => d.factureVerifiee = e.target.checked }), "Facture vérifiée (l'écart avec la facture Sellsy est normal, par exemple un produit hors stock facturé sur la même ligne)"),
         h("div", { class: "field full" }, h("label", null, "Note"), h("textarea", { value: d.note || "", oninput: e => d.note = e.target.value }))),
       h("div", null, h("h2", { style: "margin-bottom:8px" }, "Produits (hors frais de port)"),
         h("div", { class: "scroll" }, h("table", { class: "lignes" }, h("thead", null, h("tr", null, ["Article", "Quantité", "PU HT", "Total HT", ""].map(t => h("th", null, t)))), tbody,
