@@ -669,19 +669,23 @@ body.verrou .wrap { display: none; }
     const ts = s.a.tailles || []; if (!ts.length) return null;
     const inv = s.inv, base = inv && inv.tailles ? inv.tailles : null, m = new Map([...ts, ""].map(t => [t, { taille: t, vendu: 0, depuis: 0, achete: 0, apres: 0 }]));
     for (const c of db.commandes) { if (c.etat === "Annulée") continue; for (const l of c.lignes || []) if (l.articleId === s.a.id) { const r = m.get(tailleDe(s.a, l)); r.vendu += l.quantite || 0; if (inv && c.date && c.date > inv.date) r.depuis += l.quantite || 0; } }
-    for (const x of db.achats) if (x.articleId === s.a.id) { const r = m.get(ts.includes(x.taille) ? x.taille : ""); r.achete += x.quantite || 0; if (inv && x.date && x.date > inv.date) r.apres += x.quantite || 0; }
-    const lignes = [...m.values()].filter(r => r.taille || r.vendu);
-    for (const r of lignes) { r.compte = base && r.taille ? base[r.taille] || 0 : null; r.actuel = r.compte == null ? null : r.compte + r.apres - r.depuis; }
-    return { lignes, base, inv };
+    let detail = false;
+    for (const x of db.achats) if (x.articleId === s.a.id) { const apres = inv && x.date && x.date > inv.date;
+      if (x.tailles) { detail = true; for (const t of ts) { const r = m.get(t), n = x.tailles[t] || 0; r.achete += n; if (apres) r.apres += n; } }
+      else { const r = m.get(""); r.achete += x.quantite || 0; if (apres) r.apres += x.quantite || 0; } }
+    const lignes = [...m.values()].filter(r => r.taille || r.vendu || (detail && r.achete));
+    // Avec un comptage par taille : compté + achats depuis - commandes depuis. Sinon, si les achats sont détaillés par taille : acheté - commandé.
+    for (const r of lignes) { r.compte = base && r.taille ? base[r.taille] || 0 : null; r.actuel = r.compte != null ? r.compte + r.apres - r.depuis : detail && !base ? r.achete - r.vendu : null; }
+    return { lignes, base, inv, detail };
   }
   function blocTailles(s) {
     const pt = parTaille(s); if (!pt) return null;
     const v = x => x == null ? h("span", { class: "muted" }, "—") : nb(x), tot = k => pt.lignes.reduce((t, r) => t + (r[k] || 0), 0);
     return h("div", null, h("h2", { style: "margin-bottom:8px" }, "Stock par taille"),
-      h("p", { class: "muted", style: "margin:0 0 8px;font-size:13px" }, pt.base ? "Stock compté par taille le " + dateFr(pt.inv.date) + ", diminué des commandes passées depuis." : "Aucun comptage par taille pour l'instant : utilisez « Compter le stock » pour saisir les quantités de chaque taille."),
-      table(["Taille", ">Commandé par les agences", ">Compté", ">Commandé depuis", ">En stock"], [...pt.lignes.map(r => h("tr", null, h("td", null, r.taille || SANS_TAILLE), h("td", { class: "r" }, nb(r.vendu)), h("td", { class: "r" }, v(r.compte)), h("td", { class: "r" }, pt.base ? nb(r.depuis) : v(null)),
+      h("p", { class: "muted", style: "margin:0 0 8px;font-size:13px" }, pt.base ? "Stock compté par taille le " + dateFr(pt.inv.date) + ", diminué des commandes passées depuis." : pt.detail ? "Stock calculé par taille : achats du siège moins commandes des agences. Un comptage par taille (« Compter le stock ») le remplacera." : "Aucune quantité par taille pour l'instant : détaillez les tailles dans l'achat du siège, ou utilisez « Compter le stock »."),
+      table(["Taille", ">Acheté par le siège", ">Commandé par les agences", ">Compté", ">Commandé depuis", ">En stock"], [...pt.lignes.map(r => h("tr", null, h("td", null, r.taille || SANS_TAILLE), h("td", { class: "r" }, pt.detail ? nb(r.achete) : v(null)), h("td", { class: "r" }, nb(r.vendu)), h("td", { class: "r" }, v(r.compte)), h("td", { class: "r" }, pt.base ? nb(r.depuis) : v(null)),
         h("td", { class: "r" + (r.actuel < 0 ? " neg" : "") }, r.actuel == null ? v(null) : h("b", null, nb(r.actuel))))),
-        h("tr", null, h("td", null, "Total"), h("td", { class: "r" }, nb(tot("vendu"))), h("td", { class: "r" }, pt.base ? nb(tot("compte")) : ""), h("td", { class: "r" }, pt.base ? nb(tot("depuis")) : ""), h("td", { class: "r" }, pt.base ? nb(tot("actuel")) : ""))]));
+        h("tr", null, h("td", null, "Total"), h("td", { class: "r" }, pt.detail ? nb(tot("achete")) : ""), h("td", { class: "r" }, nb(tot("vendu"))), h("td", { class: "r" }, pt.base ? nb(tot("compte")) : ""), h("td", { class: "r" }, pt.base ? nb(tot("depuis")) : ""), h("td", { class: "r" }, pt.base || pt.detail ? nb(tot("actuel")) : ""))]));
   }
   function pProduit(s) {
     const a = s.a, lignes = [];
@@ -939,20 +943,25 @@ body.verrou .wrap { display: none; }
     const d = a ? { ...a } : { id: "", articleId: "", devis: devis || "", libelleDevis: "", date: frere ? frere.date || "" : auj(), quantite: 0, puht: 0, totalHT: 0 };
     const arts = [...db.articles].sort((x, y) => x.nom.localeCompare(y.nom, "fr"));
     const i = (k, props) => h("input", { value: d[k] ?? "", oninput: e => d[k] = e.target.value, ...props });
-    const selTaille = h("select", { onchange: e => d.taille = e.target.value }), champTaille = champ("Taille", selTaille);
-    const majTaille = () => { const ts = C.art.get(d.articleId)?.tailles || []; champTaille.hidden = !ts.length; if (!ts.length) { d.taille = ""; return; } selTaille.replaceChildren(h("option", { value: "" }, "Toutes tailles confondues"), ...ts.map(x => h("option", { value: x, selected: x === d.taille }, x))); };
+    // Répartition par taille (polos, bodywarmers) : une quantité par taille, dont la somme devient la quantité de l'achat.
+    const qteEl = i("quantite", { inputMode: "decimal" }), zoneT = h("div", { class: "field full" });
+    const majTaille = () => { const ts = C.art.get(d.articleId)?.tailles || []; zoneT.hidden = !ts.length; if (!ts.length) { delete d.tailles; zoneT.replaceChildren(); return; }
+      const rep = d.tailles || {}; d.tailles = Object.fromEntries(ts.map(t => [t, num(rep[t]) || 0]));
+      const somme = () => Object.values(d.tailles).reduce((n, x) => n + x, 0), reste = h("span", { class: "muted", style: "font-size:13px" });
+      const maj = () => { const t = somme(); if (t) { d.quantite = t; qteEl.value = String(t); } reste.textContent = t ? "Total des tailles : " + nb(t) + ". La quantité de l'achat suit ce total." : "Laissez vide si la répartition n'est pas connue."; };
+      zoneT.replaceChildren(h("label", null, "Quantités par taille"), h("div", { class: "fields" }, ...ts.map(t => champ(t, h("input", { inputMode: "decimal", value: d.tailles[t] || "", "aria-label": "Quantité achetée " + t, oninput: e => { d.tailles[t] = num(e.target.value); maj(); } })))), reste); maj(); };
     majTaille();
     panneau(a ? "Achat du siège" : devis ? "Ajouter un produit au devis " + devis : "Nouvel achat du siège", [h("div", { class: "fields" },
       h("div", { class: "field full" }, h("label", null, "Article"), h("select", { onchange: e => { d.articleId = e.target.value; majTaille(); } }, h("option", { value: "" }, "Choisir un article…"), arts.map(x => h("option", { value: x.id, selected: x.id === d.articleId }, x.nom)))),
       champ("N° de devis Sellsy", i("devis", { list: "dl-devis", placeholder: "ex. 14837" })), champ("Date", i("date", { type: "date" })),
-      champ("Quantité (unités)", i("quantite", { inputMode: "decimal" })), champ("Prix unitaire HT (€)", i("puht", { inputMode: "decimal" })),
-      champTaille, champ("N° de facture", i("facture", { placeholder: "ex. F-20240424-19200" })),
+      champ("Quantité (unités)", qteEl), champ("Prix unitaire HT (€)", i("puht", { inputMode: "decimal" })),
+      zoneT, champ("N° de facture", i("facture", { placeholder: "ex. F-20240424-19200" })),
       h("div", { class: "field" }, h("label", null, "Paiement"), h("label", { style: "display:flex;align-items:center;gap:8px;font-weight:400" }, h("input", { type: "checkbox", checked: !!d.payeSiege, style: "width:18px;height:18px;accent-color:var(--magenta)", onchange: e => d.payeSiege = e.target.checked }), "Payé par le siège")),
       h("datalist", { id: "dl-devis" }, [...new Set(db.achats.map(x => x.devis))].map(v => h("option", { value: v }))))],
       [a ? ["Supprimer", async () => { if (confirm("Supprimer cet achat ? Le stock de l'article baissera d'autant.") && await supprimer("achats", a.id)) { fermer(); render(); } }, "danger"] : null,
        ["Enregistrer", async () => {
         if (!d.articleId || !String(d.devis).trim()) return toast("Choisissez l'article et indiquez le numéro de devis.");
-        d.devis = String(d.devis).trim(); d.quantite = num(d.quantite); d.puht = num(d.puht); d.totalHT = r2(d.quantite * d.puht);
+        d.devis = String(d.devis).trim(); d.quantite = num(d.quantite); delete d.taille; if (d.tailles && !Object.values(d.tailles).some(x => x)) delete d.tailles; d.puht = num(d.puht); d.totalHT = r2(d.quantite * d.puht);
         d.libelleDevis = db.achats.find(x => x.devis === d.devis)?.libelleDevis || "Devis " + d.devis; d.date = d.date || null; d.facture = String(d.facture || "").trim(); d.payeSiege = !!d.payeSiege;
         if (!a) { d.id = uid("ach"); const meme = db.achats.find(x => x.devis === d.devis && x.sellsyDevisId); if (meme) d.sellsyDevisId = meme.sellsyDevisId; }
         if (await sauver("achats", d)) { fermer(); render(); } }, "primary"]]);
