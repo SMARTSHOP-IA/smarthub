@@ -655,6 +655,34 @@ body.verrou .wrap { display: none; }
       qte(s, s.actuel), h("td", { class: "r" }, eur(val(s, s.actuel))), compter(s))),
       h("tr", null, h("td", { colSpan: 5 }, rows.length + " articles"), h("td", { class: "r" }, tot(s => s.actuel)), h("td")));
   }
+  // Tailles (polos, bodywarmers) : l'article porte la liste `tailles` ; une ligne de commande ou d'achat porte `taille`,
+  // sinon la taille est lue à la fin de son libellé (« Polo Femme - M »). Le stock par taille part du dernier comptage saisi par taille.
+  const SANS_TAILLE = "Taille non précisée";
+  function tailleDe(a, l) {
+    const ts = a?.tailles || []; if (!ts.length) return "";
+    if (l.taille && ts.includes(l.taille)) return l.taille;
+    const lib = slug(l.libelle || ""); let best = "";
+    for (const t of ts) { const k = slug(t); if ((lib === k || lib.endsWith("-" + k)) && k.length > slug(best).length) best = t; }
+    return best;
+  }
+  function parTaille(s) {
+    const ts = s.a.tailles || []; if (!ts.length) return null;
+    const inv = s.inv, base = inv && inv.tailles ? inv.tailles : null, m = new Map([...ts, ""].map(t => [t, { taille: t, vendu: 0, depuis: 0, achete: 0, apres: 0 }]));
+    for (const c of db.commandes) { if (c.etat === "Annulée") continue; for (const l of c.lignes || []) if (l.articleId === s.a.id) { const r = m.get(tailleDe(s.a, l)); r.vendu += l.quantite || 0; if (inv && c.date && c.date > inv.date) r.depuis += l.quantite || 0; } }
+    for (const x of db.achats) if (x.articleId === s.a.id) { const r = m.get(ts.includes(x.taille) ? x.taille : ""); r.achete += x.quantite || 0; if (inv && x.date && x.date > inv.date) r.apres += x.quantite || 0; }
+    const lignes = [...m.values()].filter(r => r.taille || r.vendu);
+    for (const r of lignes) { r.compte = base && r.taille ? base[r.taille] || 0 : null; r.actuel = r.compte == null ? null : r.compte + r.apres - r.depuis; }
+    return { lignes, base, inv };
+  }
+  function blocTailles(s) {
+    const pt = parTaille(s); if (!pt) return null;
+    const v = x => x == null ? h("span", { class: "muted" }, "—") : nb(x), tot = k => pt.lignes.reduce((t, r) => t + (r[k] || 0), 0);
+    return h("div", null, h("h2", { style: "margin-bottom:8px" }, "Stock par taille"),
+      h("p", { class: "muted", style: "margin:0 0 8px;font-size:13px" }, pt.base ? "Stock compté par taille le " + dateFr(pt.inv.date) + ", diminué des commandes passées depuis." : "Aucun comptage par taille pour l'instant : utilisez « Compter le stock » pour saisir les quantités de chaque taille."),
+      table(["Taille", ">Commandé par les agences", ">Compté", ">Commandé depuis", ">En stock"], [...pt.lignes.map(r => h("tr", null, h("td", null, r.taille || SANS_TAILLE), h("td", { class: "r" }, nb(r.vendu)), h("td", { class: "r" }, v(r.compte)), h("td", { class: "r" }, pt.base ? nb(r.depuis) : v(null)),
+        h("td", { class: "r" + (r.actuel < 0 ? " neg" : "") }, r.actuel == null ? v(null) : h("b", null, nb(r.actuel))))),
+        h("tr", null, h("td", null, "Total"), h("td", { class: "r" }, nb(tot("vendu"))), h("td", { class: "r" }, pt.base ? nb(tot("compte")) : ""), h("td", { class: "r" }, pt.base ? nb(tot("depuis")) : ""), h("td", { class: "r" }, pt.base ? nb(tot("actuel")) : ""))]));
+  }
   function pProduit(s) {
     const a = s.a, lignes = [];
     for (const c of db.commandes) for (const l of c.lignes || []) if (l.articleId === a.id) lignes.push({ c, l });
@@ -670,6 +698,7 @@ body.verrou .wrap { display: none; }
         h("span", null, "Prix d'achat moyen du siège : ", h("b", null, s.pmp ? eur(s.pmp) : "aucun achat enregistré")),
         s.inv ? h("span", { class: "muted" }, "Dernier comptage : " + nb(s.inv.quantite) + " le " + dateFr(s.inv.date)) : null)),
       h("div", { class: "stats", style: "grid-template-columns:repeat(4,minmax(0,1fr));gap:8px" }, mini(nb(s.achete), "Acheté par le siège"), mini(nb(s.vendu), "Commandé par les agences"), mini(nb(s.actuel), "En stock"), mini(eur(s.valeur), "Montant restant")),
+      blocTailles(s),
       s.prixChange ? h("div", { class: "banner" }, "Le stock acheté " + eur(s.lotPrec.x.puht) + " est terminé : les ventes sortent maintenant du stock acheté " + eur(s.lotCourant.x.puht) + " (" + pctFr(s.lotCourant.evol) + "). Vérifiez le prix de vente (" + (a.prixActuel ? eur(a.prixActuel) : "non renseigné") + "). ",
         h("button", { class: "btn small", onclick: verifier }, "Prix de vente vérifié")) : null,
       !s.prixChange && s.lotCourant && s.lotSuiv && s.lotCourant.reste > 0 && Math.abs(s.lotSuiv.x.puht - s.lotCourant.x.puht) > 0.001 ? h("div", { class: "banner" }, "Encore " + nb(s.lotCourant.reste) + " unités du stock acheté " + eur(s.lotCourant.x.puht) + ". Ensuite, le stock aura été acheté " + eur(s.lotSuiv.x.puht) + " (" + pctFr(s.lotSuiv.evol) + ") : une alerte apparaîtra dans Contrôles pour actualiser le prix de vente.") : null,
@@ -688,13 +717,18 @@ body.verrou .wrap { display: none; }
   }
   function pInventaire(s) {
     const d = h("input", { type: "date", value: auj() }), q = h("input", { inputMode: "decimal", value: String(Math.max(s.actuel, 0)) });
+    const pt = parTaille(s), parT = pt ? pt.lignes.filter(r => r.taille).map(r => ({ t: r.taille, el: h("input", { inputMode: "decimal", value: r.actuel == null ? "" : String(Math.max(r.actuel, 0)), "aria-label": "Quantité comptée " + r.taille,
+      oninput: () => { q.value = String(parT.reduce((n, x) => n + num(x.el.value), 0)); } }) })) : null;
+    if (parT) { q.readOnly = true; q.title = "Total des tailles"; if (!pt.base) q.value = "0"; }
     const hist = db.inventaires.filter(i => i.articleId === s.a.id).sort((a, b) => b.date.localeCompare(a.date));
     panneau("Inventaire · " + s.a.nom, [
       h("p", { class: "muted", style: "margin:0" }, "Stock attendu aujourd'hui : " + nb(s.actuel) + ". Saisissez la quantité réellement comptée ; le stock repartira de ce chiffre."),
-      h("div", { class: "fields" }, champ("Date du comptage", d), champ("Quantité comptée", q)),
-      hist.length ? h("div", null, h("h2", { style: "margin-bottom:8px" }, "Comptages précédents"), table(["Date", ">Quantité", "Par", ""], hist.map(i => h("tr", null, h("td", null, dateFr(i.date)), h("td", { class: "r" }, nb(i.quantite)), h("td", null, i.par || ""),
+      h("div", { class: "fields" }, champ("Date du comptage", d), champ(parT ? "Quantité comptée (total des tailles)" : "Quantité comptée", q), ...(parT ? parT.map(x => champ(x.t, x.el)) : [])),
+      hist.length ? h("div", null, h("h2", { style: "margin-bottom:8px" }, "Comptages précédents"), table(["Date", ">Quantité", "Par", ""], hist.map(i => h("tr", null, h("td", null, dateFr(i.date)), h("td", { class: "r" }, nb(i.quantite), i.tailles ? h("span", { class: "sub" }, Object.entries(i.tailles).filter(([, n]) => n).map(([t, n]) => t + " : " + nb(n)).join(" · ")) : null), h("td", null, i.par || ""),
         h("td", { class: "r" }, h("button", { class: "btn small danger", onclick: async () => { if (await supprimer("inventaires", i.id)) { fermer(); render(); } } }, "Supprimer")))))) : null,
-    ], [["Enregistrer le comptage", async () => { if (await sauver("inventaires", { id: uid("inv"), articleId: s.a.id, date: d.value || auj(), quantite: num(q.value), par: state.me.email }, "Inventaire enregistré.")) { fermer(); render(); } }, "primary"]]);
+    ], [["Enregistrer le comptage", async () => { const inv = { id: uid("inv"), articleId: s.a.id, date: d.value || auj(), quantite: num(q.value), par: state.me.email };
+      if (parT) { inv.tailles = Object.fromEntries(parT.map(x => [x.t, num(x.el.value)])); inv.quantite = Object.values(inv.tailles).reduce((n, x) => n + x, 0); }
+      if (await sauver("inventaires", inv, "Inventaire enregistré.")) { fermer(); render(); } }, "primary"]]);
   }
 
   function vCommandes() {
@@ -763,10 +797,13 @@ body.verrou .wrap { display: none; }
       const tot = h("input", { class: "n", inputMode: "decimal", value: l.totalHT || "", "aria-label": "Total HT", oninput: e => { l.totalHT = num(e.target.value); maj(); } });
       const pu = h("input", { class: "n", inputMode: "decimal", value: l.puht || "", "aria-label": "Prix unitaire HT", oninput: e => { l.puht = num(e.target.value); l.totalHT = r2(l.puht * l.quantite); tot.value = l.totalHT || ""; maj(); } });
       const qte = h("input", { class: "n", inputMode: "decimal", value: l.quantite || "", "aria-label": "Quantité", oninput: e => { l.quantite = num(e.target.value); l.totalHT = r2(l.puht * l.quantite); tot.value = l.totalHT || ""; maj(); } });
+      const selT = h("select", { "aria-label": "Taille", style: "margin-top:6px", onchange: e => { l.taille = e.target.value; } });
+      const majT = () => { const a = C.art.get(l.articleId), ts = a?.tailles || []; selT.hidden = !ts.length; if (!ts.length) { delete l.taille; return; } const t = tailleDe(a, l); selT.replaceChildren(h("option", { value: "" }, "Taille à préciser…"), ...ts.map(x => h("option", { value: x, selected: x === t }, x))); };
+      majT();
       const tr = h("tr", null,
-        h("td", null, h("select", { "aria-label": "Article", onchange: e => { l.articleId = e.target.value || null; const a = C.art.get(l.articleId); if (a) { if (!l.libelle || neuf) l.libelle = a.nom; if (!l.puht && a.prixActuel) { l.puht = a.prixActuel; pu.value = l.puht; l.totalHT = r2(l.puht * l.quantite); tot.value = l.totalHT || ""; maj(); } } } },
+        h("td", null, h("select", { "aria-label": "Article", onchange: e => { l.articleId = e.target.value || null; const a = C.art.get(l.articleId); majT(); if (a) { if (!l.libelle || neuf) l.libelle = a.nom; if (!l.puht && a.prixActuel) { l.puht = a.prixActuel; pu.value = l.puht; l.totalHT = r2(l.puht * l.quantite); tot.value = l.totalHT || ""; maj(); } } } },
           h("option", { value: "" }, l.libelle && !l.articleId ? "À identifier : " + l.libelle.slice(0, 40) : "Choisir un article…"), arts.map(a => h("option", { value: a.id, selected: a.id === l.articleId }, a.nom + (a.enStock ? "" : " (hors stock)")))),
-          l.libelle && l.articleId && l.libelle !== C.art.get(l.articleId)?.nom ? h("span", { class: "sub" }, l.libelle) : null),
+          selT, l.libelle && l.articleId && l.libelle !== C.art.get(l.articleId)?.nom ? h("span", { class: "sub" }, l.libelle) : null),
         h("td", null, qte), h("td", null, pu), h("td", null, tot),
         h("td", null, h("button", { class: "icon-btn", "aria-label": "Retirer la ligne", onclick: () => { d.lignes.splice(d.lignes.indexOf(l), 1); tr.remove(); maj(); } }, "✕")));
       return tr;
@@ -902,11 +939,14 @@ body.verrou .wrap { display: none; }
     const d = a ? { ...a } : { id: "", articleId: "", devis: devis || "", libelleDevis: "", date: frere ? frere.date || "" : auj(), quantite: 0, puht: 0, totalHT: 0 };
     const arts = [...db.articles].sort((x, y) => x.nom.localeCompare(y.nom, "fr"));
     const i = (k, props) => h("input", { value: d[k] ?? "", oninput: e => d[k] = e.target.value, ...props });
+    const selTaille = h("select", { onchange: e => d.taille = e.target.value }), champTaille = champ("Taille", selTaille);
+    const majTaille = () => { const ts = C.art.get(d.articleId)?.tailles || []; champTaille.hidden = !ts.length; if (!ts.length) { d.taille = ""; return; } selTaille.replaceChildren(h("option", { value: "" }, "Toutes tailles confondues"), ...ts.map(x => h("option", { value: x, selected: x === d.taille }, x))); };
+    majTaille();
     panneau(a ? "Achat du siège" : devis ? "Ajouter un produit au devis " + devis : "Nouvel achat du siège", [h("div", { class: "fields" },
-      h("div", { class: "field full" }, h("label", null, "Article"), h("select", { onchange: e => d.articleId = e.target.value }, h("option", { value: "" }, "Choisir un article…"), arts.map(x => h("option", { value: x.id, selected: x.id === d.articleId }, x.nom)))),
+      h("div", { class: "field full" }, h("label", null, "Article"), h("select", { onchange: e => { d.articleId = e.target.value; majTaille(); } }, h("option", { value: "" }, "Choisir un article…"), arts.map(x => h("option", { value: x.id, selected: x.id === d.articleId }, x.nom)))),
       champ("N° de devis Sellsy", i("devis", { list: "dl-devis", placeholder: "ex. 14837" })), champ("Date", i("date", { type: "date" })),
       champ("Quantité (unités)", i("quantite", { inputMode: "decimal" })), champ("Prix unitaire HT (€)", i("puht", { inputMode: "decimal" })),
-      champ("N° de facture", i("facture", { placeholder: "ex. F-20240424-19200" })),
+      champTaille, champ("N° de facture", i("facture", { placeholder: "ex. F-20240424-19200" })),
       h("div", { class: "field" }, h("label", null, "Paiement"), h("label", { style: "display:flex;align-items:center;gap:8px;font-weight:400" }, h("input", { type: "checkbox", checked: !!d.payeSiege, style: "width:18px;height:18px;accent-color:var(--magenta)", onchange: e => d.payeSiege = e.target.checked }), "Payé par le siège")),
       h("datalist", { id: "dl-devis" }, [...new Set(db.achats.map(x => x.devis))].map(v => h("option", { value: v }))))],
       [a ? ["Supprimer", async () => { if (confirm("Supprimer cet achat ? Le stock de l'article baissera d'autant.") && await supprimer("achats", a.id)) { fermer(); render(); } }, "danger"] : null,
@@ -959,6 +999,7 @@ body.verrou .wrap { display: none; }
     majPhoto();
     panneau(a ? a.nom : "Nouvel article", [h("div", { class: "field" }, h("label", null, "Photo"), fichier, photo), h("div", { class: "fields" },
       h("div", { class: "field full" }, h("label", null, "Nom"), i("nom")), champ("Catégorie", i("categorie", { list: "dl-cat" })), champ("Prix de vente unitaire HT (€)", i("prixActuel", { inputMode: "decimal" })),
+      h("div", { class: "field full" }, h("label", null, "Tailles (facultatif, séparées par des virgules)"), h("input", { value: (d.tailles || []).join(", "), placeholder: "ex. Femme - S, Femme - M, Homme - S", oninput: e => d.tailles = e.target.value.split(",").map(t => t.trim()).filter(Boolean) })),
       h("datalist", { id: "dl-cat" }, [...new Set(db.articles.map(x => x.categorie))].map(v => h("option", { value: v }))))],
       [["Enregistrer", async () => { if (!String(d.nom).trim()) return toast("Indiquez le nom de l'article.");
         d.nom = d.nom.trim(); d.categorie = (d.categorie || "Autres").trim(); d.prixActuel = num(d.prixActuel) || null;
