@@ -482,6 +482,8 @@ body.verrou .wrap { display: none; }
       }
       if (c.importAuto && c.monday && c.monday.present === false && (age == null || age >= 1)) add("Commande absente de Monday", false, nom + " vient du nouveau site mais n'a pas été trouvée sur les tableaux Monday John Taylor.", cible);
       if ((c.importAuto || c.sellsyDetail) && c.sellsyDetail?.type !== "produits" && c.sellsyMontantHT != null && !c.lignesHorsCatalogue && !c.factureVerifiee && Math.abs(c.sellsyMontantHT - c._total) > 0.01) add("Écart avec la facture Sellsy", true, nom + " : " + eur(c._total) + " de produits dans l'outil, " + eur(c.sellsyMontantHT) + " hors port sur la facture " + (c.facture || "") + ".", cible);
+      // Point relevé à la main en comparant la commande à Sellsy (champ aVerifier) : reste affiché jusqu'à son archivage.
+      if (c.aVerifier) add("Vérification Sellsy", true, nom + " : " + c.aVerifier, cible);
       if (c.erreurMontant) add("Erreur de montant facturation", true, nom + " : montant facturé à corriger" + (c.facture || c.factureNum ? " sur la facture " + (c.facture || c.factureNum) : "") + (c.note ? " (" + c.note + ")" : "") + ".", cible);
       if (c.ecartSite) add("Écart site / facture", false, nom + " : " + eur(c.ecartSite.site) + " sur le site, " + eur(c.ecartSite.facture) + " facturés. Les lignes suivent la facture.", cible);
     }
