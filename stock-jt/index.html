@@ -933,7 +933,7 @@ body.verrou .wrap { display: none; }
         stat(eur(somme(affichees) - somme(payees)), "Produits fabriqués non facturés : " + (affichees.length - payees.length) + " ligne(s) non cochée(s)" + (filtre ? ", sur les achats affichés" : ""), affichees.length > payees.length ? "alerte" : "ok"))]),
       ...(vue === "produit" ? [parProduit()] : !groupes.length ? [rien("Aucun achat ne correspond")] : groupes.map(g => { const p = somme(g.lignes.filter(a => a.payeSiege));
         return h("section", { class: "bloc" }, h("div", { class: "top" }, h("h3", null, lienSellsy("devis", g.sellsy, g.lib)), h("span", { class: "muted", style: "font-size:13px" }, "Payé par le siège : " + eur(p) + " · Non facturé : " + eur(g.total - p)), h("button", { class: "btn small", title: "Ajouter un produit à ce devis", onclick: () => pAchat(null, g.devis) }, "+ Ajouter un produit"), h("b", { class: "num" }, eur(g.total))),
-        table(["Article", "Date", ">Quantité", ">PU HT", ">Total HT", "N° de facture", "Payé par le siège"], g.lignes.map(a => h("tr", { class: "clic", onclick: () => pAchat(a) }, h("td", null, C.art.get(a.articleId)?.nom || h("span", { class: "neg" }, "Article inconnu")),
+        table(["Article", "Date", ">Quantité", ">PU HT", ">Total HT", "N° de facture", "Payé par le siège"], g.lignes.map(a => h("tr", { class: "clic", onclick: () => pAchat(a) }, h("td", null, C.art.get(a.articleId)?.nom || h("span", { class: "neg" }, "Article inconnu"), a.note ? h("span", { class: "sub" }, a.note) : null),
           h("td", null, dateFr(a.date)), h("td", { class: "r" }, nb(a.quantite)), h("td", { class: "r" }, eur(a.puht)), h("td", { class: "r" }, eur(a.totalHT)), h("td", null, a.facture || h("span", { class: "muted" }, "—")), h("td", null, cocher(a)))))); })),
     ];
   }
@@ -957,12 +957,13 @@ body.verrou .wrap { display: none; }
       champ("Quantité (unités)", qteEl), champ("Prix unitaire HT (€)", i("puht", { inputMode: "decimal" })),
       zoneT, champ("N° de facture", i("facture", { placeholder: "ex. F-20240424-19200" })),
       h("div", { class: "field" }, h("label", null, "Paiement"), h("label", { style: "display:flex;align-items:center;gap:8px;font-weight:400" }, h("input", { type: "checkbox", checked: !!d.payeSiege, style: "width:18px;height:18px;accent-color:var(--magenta)", onchange: e => d.payeSiege = e.target.checked }), "Payé par le siège")),
+      h("div", { class: "field full" }, h("label", null, "Note"), h("textarea", { rows: 3, "aria-label": "Note", oninput: e => d.note = e.target.value }, d.note || "")),
       h("datalist", { id: "dl-devis" }, [...new Set(db.achats.map(x => x.devis))].map(v => h("option", { value: v }))))],
       [a ? ["Supprimer", async () => { if (confirm("Supprimer cet achat ? Le stock de l'article baissera d'autant.") && await supprimer("achats", a.id)) { fermer(); render(); } }, "danger"] : null,
        ["Enregistrer", async () => {
         if (!d.articleId || !String(d.devis).trim()) return toast("Choisissez l'article et indiquez le numéro de devis.");
         d.devis = String(d.devis).trim(); d.quantite = num(d.quantite); delete d.taille; if (d.tailles && !Object.values(d.tailles).some(x => x)) delete d.tailles; d.puht = num(d.puht); d.totalHT = r2(d.quantite * d.puht);
-        d.libelleDevis = db.achats.find(x => x.devis === d.devis)?.libelleDevis || "Devis " + d.devis; d.date = d.date || null; d.facture = String(d.facture || "").trim(); d.payeSiege = !!d.payeSiege;
+        d.libelleDevis = db.achats.find(x => x.devis === d.devis)?.libelleDevis || "Devis " + d.devis; d.date = d.date || null; d.facture = String(d.facture || "").trim(); d.payeSiege = !!d.payeSiege; d.note = String(d.note || "").trim();
         if (!a) { d.id = uid("ach"); const meme = db.achats.find(x => x.devis === d.devis && x.sellsyDevisId); if (meme) d.sellsyDevisId = meme.sellsyDevisId; }
         if (await sauver("achats", d)) { fermer(); render(); } }, "primary"]]);
   }
