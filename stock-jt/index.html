@@ -674,9 +674,9 @@ body.verrou .wrap { display: none; }
         h("button", { class: "btn small", onclick: verifier }, "Prix de vente vérifié")) : null,
       !s.prixChange && s.lotCourant && s.lotSuiv && s.lotCourant.reste > 0 && Math.abs(s.lotSuiv.x.puht - s.lotCourant.x.puht) > 0.001 ? h("div", { class: "banner" }, "Encore " + nb(s.lotCourant.reste) + " unités du stock acheté " + eur(s.lotCourant.x.puht) + ". Ensuite, le stock aura été acheté " + eur(s.lotSuiv.x.puht) + " (" + pctFr(s.lotSuiv.evol) + ") : une alerte apparaîtra dans Contrôles pour actualiser le prix de vente.") : null,
       h("div", null, h("h2", { style: "margin-bottom:8px" }, "Historique des achats du siège (" + s.lots.length + ")"),
-        s.lots.length ? table(["Date", "Devis", ">Qté", ">PU HT", ">Évolution", ">Total HT", "Stock de cet achat"], s.lots.map(({ x, reste, etat, evol }) => h("tr", null, h("td", { style: "white-space:nowrap" }, dateFr(x.date)), h("td", null, lienSellsy("devis", x.sellsyDevisId, x.devis)), h("td", { class: "r" }, nb(x.quantite)), h("td", { class: "r" }, eur(x.puht)),
-            h("td", { class: "r" + (evol > 0.0005 ? " neg" : "") }, evol == null || Math.abs(evol) < 0.0005 ? "" : pctFr(evol)), h("td", { class: "r" }, eur(x.totalHT)), h("td", null, ETAT_LOT[etat] + (etat === "encours" ? " (reste " + nb(reste) + ")" : "")))),
-          h("tr", null, h("td", { colSpan: 2 }, "Total"), h("td", { class: "r" }, nb(s.achete)), h("td", { class: "r" }, s.pmp ? eur(s.pmp) : ""), h("td"), h("td", { class: "r" }, eur(s.valAchat)), h("td")))
+        s.lots.length ? table(["Date", "Devis", ">Qté", ">PU HT", ">Évolution", ">Total HT", "N° de facture", "Payé par le siège", "Stock de cet achat"], s.lots.map(({ x, reste, etat, evol }) => h("tr", null, h("td", { style: "white-space:nowrap" }, dateFr(x.date)), h("td", null, lienSellsy("devis", x.sellsyDevisId, x.devis)), h("td", { class: "r" }, nb(x.quantite)), h("td", { class: "r" }, eur(x.puht)),
+            h("td", { class: "r" + (evol > 0.0005 ? " neg" : "") }, evol == null || Math.abs(evol) < 0.0005 ? "" : pctFr(evol)), h("td", { class: "r" }, eur(x.totalHT)), h("td", null, x.facture || h("span", { class: "muted" }, "—")), h("td", null, x.payeSiege ? "Oui" : "Non"), h("td", null, ETAT_LOT[etat] + (etat === "encours" ? " (reste " + nb(reste) + ")" : "")))),
+          h("tr", null, h("td", { colSpan: 2 }, "Total"), h("td", { class: "r" }, nb(s.achete)), h("td", { class: "r" }, s.pmp ? eur(s.pmp) : ""), h("td"), h("td", { class: "r" }, eur(s.valAchat)), h("td", { colSpan: 3 })))
           : h("p", { class: "muted", style: "margin:0" }, "Aucun achat du siège enregistré : le stock de cet article part de zéro.")),
       h("div", null, h("h2", { style: "margin-bottom:8px" }, "Commandes des agences (" + comptees.length + ")"),
         lignes.length ? table(["Date", "N°", "Agence", ">Qté", ">PU HT", ">Total HT", "État"], lignes.map(({ c, l }) => h("tr", { class: "clic" + (c.erreurMontant ? " erreur" : ""), title: c.erreurMontant ? "Erreur de montant facturation. Ouvrir la commande" : "Ouvrir la commande", style: c.etat === "Annulée" ? "opacity:.55" : "", onclick: () => pCommande(c) },
@@ -872,6 +872,9 @@ body.verrou .wrap { display: none; }
     const f = state.achats, q = slug(f.q);
     const garde = (a, lib) => (!f.an || String(a.date || "").slice(0, 4) === f.an) && (!q || slug([C.art.get(a.articleId)?.nom, a.devis, lib].join(" ")).includes(q));
     const groupes = tous.map(g => { const lignes = g.lignes.filter(a => garde(a, g.lib)); return { ...g, lignes, total: lignes.reduce((s, a) => s + a.totalHT, 0) }; }).filter(g => g.lignes.length);
+    const affichees = groupes.flatMap(g => g.lignes), somme = l => l.reduce((s, a) => s + a.totalHT, 0), payees = affichees.filter(a => a.payeSiege), filtre = f.q || f.an;
+    const cocher = a => h("input", { type: "checkbox", checked: !!a.payeSiege, "aria-label": "Payé par le siège", title: "Payé par le siège", style: "width:18px;height:18px;accent-color:var(--magenta)", onclick: e => e.stopPropagation(),
+      onchange: async e => { const v = e.target.checked; if (await sauver("achats", { ...a, payeSiege: v }, (C.art.get(a.articleId)?.nom || "Achat") + (v ? " : payé par le siège." : " : non payé par le siège."))) render(); else e.target.checked = !v; } });
     const multi = C.stock.filter(s => s.lots.length && (!q || slug(s.a.nom).includes(q)) && (!f.an || s.lots.some(l => String(l.x.date || "").slice(0, 4) === f.an)));
     const parProduit = () => !multi.length ? rien("Aucun produit ne correspond") : h("section", { class: "bloc" }, h("p", { class: "muted", style: "margin:0 0 10px;font-size:13px" }, "Cliquez sur un produit pour voir tous ses achats : dates, quantités et prix."),
       table(["Article", ">Achats", ">Premier prix", ">Dernier prix", ">Évolution", ">Quantités achetées", "Stock en cours", ""], multi.map(s => { const p = s.lots[0].x, d = s.lots[s.lots.length - 1].x, ev = p.puht ? d.puht / p.puht - 1 : null;
@@ -885,9 +888,12 @@ body.verrou .wrap { display: none; }
         stat(eur(C.stock.reduce((s, x) => s + x.valeur, 0)), "Valeur du stock restant")),
       h("div", { class: "tabs", role: "tablist", "aria-label": "Présentation des achats" }, [["devis", "Par devis"], ["produit", "Par produit"]].map(([k, l]) => h("button", { role: "tab", "aria-selected": String(k === vue), onclick: () => { state.achatsVue = k; render(); } }, l))),
       h("div", { class: "toolbar" }, cherche(f, "Chercher un achat", vue === "produit" ? "Chercher un article…" : "Article, n° de devis…"), choix(f, "an", "Toutes les années", annees(db.achats.map(a => a.date))), effacer(f, ["q", "an"])),
-      ...(vue === "produit" ? [parProduit()] : !groupes.length ? [rien("Aucun achat ne correspond")] : groupes.map(g => h("section", { class: "bloc" }, h("div", { class: "top" }, h("h3", null, lienSellsy("devis", g.sellsy, g.lib)), h("b", { class: "num" }, eur(g.total))),
-        table(["Article", "Date", ">Quantité", ">PU HT", ">Total HT"], g.lignes.map(a => h("tr", { class: "clic", onclick: () => pAchat(a) }, h("td", null, C.art.get(a.articleId)?.nom || h("span", { class: "neg" }, "Article inconnu")),
-          h("td", null, dateFr(a.date)), h("td", { class: "r" }, nb(a.quantite)), h("td", { class: "r" }, eur(a.puht)), h("td", { class: "r" }, eur(a.totalHT)))))))),
+      ...(vue === "produit" ? [] : [h("div", { class: "stats" }, stat(eur(somme(payees)), "Produits fabriqués et facturés : " + payees.length + " ligne(s) cochée(s) « Payé par le siège »" + (filtre ? ", sur les achats affichés" : ""), "ok"),
+        stat(eur(somme(affichees) - somme(payees)), "Produits fabriqués non facturés : " + (affichees.length - payees.length) + " ligne(s) non cochée(s)" + (filtre ? ", sur les achats affichés" : ""), affichees.length > payees.length ? "alerte" : "ok"))]),
+      ...(vue === "produit" ? [parProduit()] : !groupes.length ? [rien("Aucun achat ne correspond")] : groupes.map(g => { const p = somme(g.lignes.filter(a => a.payeSiege));
+        return h("section", { class: "bloc" }, h("div", { class: "top" }, h("h3", null, lienSellsy("devis", g.sellsy, g.lib)), h("span", { class: "muted", style: "font-size:13px" }, "Payé par le siège : " + eur(p) + " · Non facturé : " + eur(g.total - p)), h("b", { class: "num" }, eur(g.total))),
+        table(["Article", "Date", ">Quantité", ">PU HT", ">Total HT", "N° de facture", "Payé par le siège"], g.lignes.map(a => h("tr", { class: "clic", onclick: () => pAchat(a) }, h("td", null, C.art.get(a.articleId)?.nom || h("span", { class: "neg" }, "Article inconnu")),
+          h("td", null, dateFr(a.date)), h("td", { class: "r" }, nb(a.quantite)), h("td", { class: "r" }, eur(a.puht)), h("td", { class: "r" }, eur(a.totalHT)), h("td", null, a.facture || h("span", { class: "muted" }, "—")), h("td", null, cocher(a)))))); })),
     ];
   }
   function pAchat(a) {
@@ -898,12 +904,14 @@ body.verrou .wrap { display: none; }
       h("div", { class: "field full" }, h("label", null, "Article"), h("select", { onchange: e => d.articleId = e.target.value }, h("option", { value: "" }, "Choisir un article…"), arts.map(x => h("option", { value: x.id, selected: x.id === d.articleId }, x.nom)))),
       champ("N° de devis Sellsy", i("devis", { list: "dl-devis", placeholder: "ex. 14837" })), champ("Date", i("date", { type: "date" })),
       champ("Quantité (unités)", i("quantite", { inputMode: "decimal" })), champ("Prix unitaire HT (€)", i("puht", { inputMode: "decimal" })),
+      champ("N° de facture", i("facture", { placeholder: "ex. F-20240424-19200" })),
+      h("div", { class: "field" }, h("label", null, "Paiement"), h("label", { style: "display:flex;align-items:center;gap:8px;font-weight:400" }, h("input", { type: "checkbox", checked: !!d.payeSiege, style: "width:18px;height:18px;accent-color:var(--magenta)", onchange: e => d.payeSiege = e.target.checked }), "Payé par le siège")),
       h("datalist", { id: "dl-devis" }, [...new Set(db.achats.map(x => x.devis))].map(v => h("option", { value: v }))))],
       [a ? ["Supprimer", async () => { if (confirm("Supprimer cet achat ? Le stock de l'article baissera d'autant.") && await supprimer("achats", a.id)) { fermer(); render(); } }, "danger"] : null,
        ["Enregistrer", async () => {
         if (!d.articleId || !String(d.devis).trim()) return toast("Choisissez l'article et indiquez le numéro de devis.");
         d.devis = String(d.devis).trim(); d.quantite = num(d.quantite); d.puht = num(d.puht); d.totalHT = r2(d.quantite * d.puht);
-        d.libelleDevis = db.achats.find(x => x.devis === d.devis)?.libelleDevis || "Devis " + d.devis; d.date = d.date || null;
+        d.libelleDevis = db.achats.find(x => x.devis === d.devis)?.libelleDevis || "Devis " + d.devis; d.date = d.date || null; d.facture = String(d.facture || "").trim(); d.payeSiege = !!d.payeSiege;
         if (!a) d.id = uid("ach");
         if (await sauver("achats", d)) { fermer(); render(); } }, "primary"]]);
   }
