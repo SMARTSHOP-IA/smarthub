@@ -343,7 +343,7 @@ body.verrou .wrap { display: none; }
     if (state.tab === "reglages" && !$("#overlay").children.length) render();
   }
   const libelle = (col, d) => !d ? "" : col === "archives" ? "Contrôle archivé · " + (d.texte || d.id) : col === "commandes" ? "Commande " + (d.numero || d.id) : col === "articles" ? "Article " + (d.nom || d.id)
-    : col === "achats" ? "Achat du siège " + (d.devis || "") + " · " + (db.articles.find(a => a.id === d.articleId)?.nom || d.libelleDevis || "")
+    : col === "achats" ? "Achat du siège " + (d.devis || "") + " · " + (d.articleId === "transport" ? "Transport" : db.articles.find(a => a.id === d.articleId)?.nom || d.libelleDevis || "")
     : col === "entites" ? "Agence " + (d.agence || d.id) : col === "inventaires" ? "Comptage · " + (db.articles.find(a => a.id === d.articleId)?.nom || "")
     : col === "versements" ? "Versement " + (d.trimestre || "") : col === "acces" ? "Accès " + d.id : d.id;
 
@@ -446,7 +446,7 @@ body.verrou .wrap { display: none; }
     const out = [], add = (type, grave, texte, cible) => out.push({ type, grave, texte, cible });
     for (const s of C.stock) if (s.prixChange) add("Prix d'achat changé", false, s.a.nom + " : le stock acheté " + eur(s.lotPrec.x.puht) + " (" + nomDevis(s.lotPrec.x) + ") est terminé. Le stock en cours a été acheté " + eur(s.lotCourant.x.puht) + " (" + nomDevis(s.lotCourant.x) + ", " + pctFr(s.lotCourant.evol) + "). Prix de vente actuel : " + (s.a.prixActuel ? eur(s.a.prixActuel) : "non renseigné") + ", à actualiser si besoin.", { produit: s.a.id });
     const prixMini = new Map();
-    for (const x of db.achats) if (x.puht > 0) prixMini.set(x.articleId, Math.min(prixMini.get(x.articleId) ?? Infinity, x.puht));
+    for (const x of db.achats) if (x.puht > 0 && x.articleId !== "transport") prixMini.set(x.articleId, Math.min(prixMini.get(x.articleId) ?? Infinity, x.puht));
     const vus = new Map();
     for (const c of db.commandes) {
       const cible = { cmd: c.id }, nom = "Commande " + c.numero;
@@ -905,17 +905,19 @@ body.verrou .wrap { display: none; }
       title: "Ouvrir " + (type === "devis" ? "le devis" : "la facture") + " dans Sellsy", onclick: e => e.stopPropagation() }, texte, " ↗");
   }
   const lienFacture = c => lienSellsy("facture", c.sellsyFactureId, c.facture || c.factureNum);
+  // Ligne « Transport » d'un devis du siège : un montant payé par le siège, sans article du catalogue ni effet sur le stock.
+  const TRANSPORT = "transport", nomAchat = a => a.articleId === TRANSPORT ? "Transport" : C.art.get(a.articleId)?.nom;
   function vAchats() {
     const par = new Map();
     for (const a of db.achats) { const g = par.get(a.devis) || { devis: a.devis, lib: a.libelleDevis || a.devis, lignes: [], total: 0 }; g.lignes.push(a); g.sellsy = g.sellsy || a.sellsyDevisId; g.total += a.totalHT; par.set(a.devis, g); }
     const tous = [...par.values()];
     const vue = state.achatsVue || "devis";
     const f = state.achats, q = slug(f.q);
-    const garde = (a, lib) => (!f.an || String(a.date || "").slice(0, 4) === f.an) && (!q || slug([C.art.get(a.articleId)?.nom, a.devis, lib].join(" ")).includes(q));
+    const garde = (a, lib) => (!f.an || String(a.date || "").slice(0, 4) === f.an) && (!q || slug([nomAchat(a), a.devis, lib].join(" ")).includes(q));
     const groupes = tous.map(g => { const lignes = g.lignes.filter(a => garde(a, g.lib)); return { ...g, lignes, total: lignes.reduce((s, a) => s + a.totalHT, 0) }; }).filter(g => g.lignes.length);
     const affichees = groupes.flatMap(g => g.lignes), somme = l => l.reduce((s, a) => s + a.totalHT, 0), payees = affichees.filter(a => a.payeSiege), filtre = f.q || f.an;
     const cocher = a => h("input", { type: "checkbox", checked: !!a.payeSiege, "aria-label": "Payé par JT Corpo", title: "Payé par JT Corpo", style: "width:18px;height:18px;accent-color:var(--magenta)", onclick: e => e.stopPropagation(),
-      onchange: async e => { const v = e.target.checked; if (await sauver("achats", { ...a, payeSiege: v }, (C.art.get(a.articleId)?.nom || "Achat") + (v ? " : payé par JT Corpo." : " : non payé par JT Corpo."))) render(); else e.target.checked = !v; } });
+      onchange: async e => { const v = e.target.checked; if (await sauver("achats", { ...a, payeSiege: v }, (nomAchat(a) || "Achat") + (v ? " : payé par JT Corpo." : " : non payé par JT Corpo."))) render(); else e.target.checked = !v; } });
     const multi = C.stock.filter(s => s.lots.length && (!q || slug(s.a.nom).includes(q)) && (!f.an || s.lots.some(l => String(l.x.date || "").slice(0, 4) === f.an)));
     const parProduit = () => !multi.length ? rien("Aucun produit ne correspond") : h("section", { class: "bloc" }, h("p", { class: "muted", style: "margin:0 0 10px;font-size:13px" }, "Cliquez sur un produit pour voir tous ses achats : dates, quantités et prix."),
       table(["Article", ">Achats", ">Premier prix", ">Dernier prix", ">Évolution", ">Quantités achetées", "Stock en cours", ""], multi.map(s => { const p = s.lots[0].x, d = s.lots[s.lots.length - 1].x, ev = p.puht ? d.puht / p.puht - 1 : null;
@@ -925,16 +927,16 @@ body.verrou .wrap { display: none; }
     return [
       h("div", { class: "toolbar" }, h("span", { class: "muted", style: "font-size:13px" }, "Ce que le siège a commandé et payé : c'est ce qui crée le stock."), h("span", { class: "spacer" }),
         h("button", { class: "btn primary", onclick: () => pAchat(null) }, "+ Achat du siège")),
-      h("div", { class: "stats" }, stat(eur(db.achats.reduce((s, a) => s + a.totalHT, 0)), "Total acheté par le siège (HT)"), stat(String(tous.length), "Devis ou avenants"), stat(nb(db.achats.reduce((s, a) => s + a.quantite, 0)), "Unités entrées en stock"),
+      h("div", { class: "stats" }, stat(eur(db.achats.reduce((s, a) => s + a.totalHT, 0)), "Total acheté par le siège (HT)"), stat(String(tous.length), "Devis ou avenants"), stat(nb(db.achats.reduce((s, a) => s + (a.articleId === TRANSPORT ? 0 : a.quantite), 0)), "Unités entrées en stock"),
         stat(eur(C.stock.reduce((s, x) => s + x.valeur, 0)), "Valeur du stock restant")),
       h("div", { class: "tabs", role: "tablist", "aria-label": "Présentation des achats" }, [["devis", "Par devis"], ["produit", "Par produit"]].map(([k, l]) => h("button", { role: "tab", "aria-selected": String(k === vue), onclick: () => { state.achatsVue = k; render(); } }, l))),
       h("div", { class: "toolbar" }, cherche(f, "Chercher un achat", vue === "produit" ? "Chercher un article…" : "Article, n° de devis…"), choix(f, "an", "Toutes les années", annees(db.achats.map(a => a.date))), effacer(f, ["q", "an"])),
-      ...(vue === "produit" ? [] : [h("div", { class: "stats" }, stat(eur(somme(payees)), "Produits fabriqués et facturés : " + payees.length + " ligne(s) cochée(s) « Payé par JT Corpo »" + (filtre ? ", sur les achats affichés" : ""), "ok"),
-        stat(eur(somme(affichees) - somme(payees)), "Produits fabriqués non facturés : " + (affichees.length - payees.length) + " ligne(s) non cochée(s)" + (filtre ? ", sur les achats affichés" : ""), affichees.length > payees.length ? "alerte" : "ok"))]),
+      ...(vue === "produit" ? [] : [h("div", { class: "stats" }, stat(eur(somme(payees)), "Produits fabriqués et facturés, transport compris : " + payees.length + " ligne(s) cochée(s) « Payé par JT Corpo »" + (filtre ? ", sur les achats affichés" : ""), "ok"),
+        stat(eur(somme(affichees) - somme(payees)), "Produits fabriqués non facturés, transport compris : " + (affichees.length - payees.length) + " ligne(s) non cochée(s)" + (filtre ? ", sur les achats affichés" : ""), affichees.length > payees.length ? "alerte" : "ok"))]),
       ...(vue === "produit" ? [parProduit()] : !groupes.length ? [rien("Aucun achat ne correspond")] : groupes.map(g => { const p = somme(g.lignes.filter(a => a.payeSiege));
-        return h("section", { class: "bloc" }, h("div", { class: "top" }, h("h3", null, lienSellsy("devis", g.sellsy, g.lib)), h("span", { class: "muted", style: "font-size:13px" }, "Payé par JT Corpo : " + eur(p) + " · Non facturé : " + eur(g.total - p)), h("button", { class: "btn small", title: "Ajouter un produit à ce devis", onclick: () => pAchat(null, g.devis) }, "+ Ajouter un produit"), h("b", { class: "num" }, eur(g.total))),
-        table(["Article", "Date", ">Quantité", ">PU HT", ">Total HT", "N° de facture", "Payé par JT Corpo"], g.lignes.map(a => h("tr", { class: "clic", onclick: () => pAchat(a) }, h("td", null, C.art.get(a.articleId)?.nom || h("span", { class: "neg" }, "Article inconnu"), a.note ? h("span", { class: "sub" }, a.note) : null),
-          h("td", null, dateFr(a.date)), h("td", { class: "r" }, nb(a.quantite)), h("td", { class: "r" }, eur(a.puht)), h("td", { class: "r" }, eur(a.totalHT)), h("td", null, lienSellsy("facture", a.sellsyFactureId, a.facture)), h("td", null, cocher(a)))))); })),
+        return h("section", { class: "bloc" }, h("div", { class: "top" }, h("h3", null, lienSellsy("devis", g.sellsy, g.lib)), h("span", { class: "muted", style: "font-size:13px" }, "Payé par JT Corpo : " + eur(p) + " · Non facturé : " + eur(g.total - p)), h("button", { class: "btn small", title: "Ajouter un produit ou le transport à ce devis", onclick: () => pAchat(null, g.devis) }, "+ Ajouter un produit"), h("b", { class: "num" }, eur(g.total))),
+        table(["Article", "Date", ">Quantité", ">PU HT", ">Total HT", "N° de facture", "Payé par JT Corpo"], g.lignes.map(a => h("tr", { class: "clic", onclick: () => pAchat(a) }, h("td", null, nomAchat(a) || h("span", { class: "neg" }, "Article inconnu"), a.note ? h("span", { class: "sub" }, a.note) : null),
+          h("td", null, dateFr(a.date)), h("td", { class: "r" }, a.articleId === TRANSPORT ? "" : nb(a.quantite)), h("td", { class: "r" }, a.articleId === TRANSPORT ? "" : eur(a.puht)), h("td", { class: "r" }, eur(a.totalHT)), h("td", null, lienSellsy("facture", a.sellsyFactureId, a.facture)), h("td", null, cocher(a)))))); })),
     ];
   }
   // devis : numéro du devis auquel ajouter un produit (reprend sa date et son lien Sellsy).
@@ -945,24 +947,26 @@ body.verrou .wrap { display: none; }
     const i = (k, props) => h("input", { value: d[k] ?? "", oninput: e => d[k] = e.target.value, ...props });
     // Répartition par taille (polos, bodywarmers) : une quantité par taille, dont la somme devient la quantité de l'achat.
     const qteEl = i("quantite", { inputMode: "decimal" }), zoneT = h("div", { class: "field full" });
-    const majTaille = () => { const ts = C.art.get(d.articleId)?.tailles || []; zoneT.hidden = !ts.length; if (!ts.length) { delete d.tailles; zoneT.replaceChildren(); return; }
+    const chQte = champ("Quantité (unités)", qteEl), chPu = champ("Prix unitaire HT (€)", i("puht", { inputMode: "decimal" }));
+    // Transport : un seul montant, sans quantité ni taille.
+    const majTaille = () => { const tr = d.articleId === TRANSPORT; chQte.hidden = tr; chPu.querySelector("label").textContent = tr ? "Montant du transport HT (€)" : "Prix unitaire HT (€)"; const ts = C.art.get(d.articleId)?.tailles || []; zoneT.hidden = !ts.length; if (!ts.length) { delete d.tailles; zoneT.replaceChildren(); return; }
       const rep = d.tailles || {}; d.tailles = Object.fromEntries(ts.map(t => [t, num(rep[t]) || 0]));
       const somme = () => Object.values(d.tailles).reduce((n, x) => n + x, 0), reste = h("span", { class: "muted", style: "font-size:13px" });
       const maj = () => { const t = somme(); if (t) { d.quantite = t; qteEl.value = String(t); } reste.textContent = t ? "Total des tailles : " + nb(t) + ". La quantité de l'achat suit ce total." : "Laissez vide si la répartition n'est pas connue."; };
       zoneT.replaceChildren(h("label", null, "Quantités par taille"), h("div", { class: "fields" }, ...ts.map(t => champ(t, h("input", { inputMode: "decimal", value: d.tailles[t] || "", "aria-label": "Quantité achetée " + t, oninput: e => { d.tailles[t] = num(e.target.value); maj(); } })))), reste); maj(); };
     majTaille();
     panneau(a ? "Achat du siège" : devis ? "Ajouter un produit au devis " + devis : "Nouvel achat du siège", [h("div", { class: "fields" },
-      h("div", { class: "field full" }, h("label", null, "Article"), h("select", { onchange: e => { d.articleId = e.target.value; majTaille(); } }, h("option", { value: "" }, "Choisir un article…"), arts.map(x => h("option", { value: x.id, selected: x.id === d.articleId }, x.nom)))),
+      h("div", { class: "field full" }, h("label", null, "Article"), h("select", { onchange: e => { d.articleId = e.target.value; majTaille(); } }, h("option", { value: "" }, "Choisir un article…"), h("option", { value: TRANSPORT, selected: d.articleId === TRANSPORT }, "Transport (frais de livraison du devis)"), arts.map(x => h("option", { value: x.id, selected: x.id === d.articleId }, x.nom)))),
       champ("N° de devis Sellsy", i("devis", { list: "dl-devis", placeholder: "ex. 14837" })), champ("Date", i("date", { type: "date" })),
-      champ("Quantité (unités)", qteEl), champ("Prix unitaire HT (€)", i("puht", { inputMode: "decimal" })),
+      chQte, chPu,
       zoneT, h("div", { class: "field" }, h("label", null, "N° de facture"), i("facture", { placeholder: "ex. F-20240424-19200", "aria-label": "N° de facture" }), h("span", { class: "muted", style: "font-size:12.5px" }, "Numéro complet (F-AAAAMMJJ-NNNNN) : le lien vers Sellsy s'ajoute au passage horaire suivant.")),
       h("div", { class: "field" }, h("label", null, "Paiement"), h("label", { style: "display:flex;align-items:center;gap:8px;font-weight:400" }, h("input", { type: "checkbox", checked: !!d.payeSiege, style: "width:18px;height:18px;accent-color:var(--magenta)", onchange: e => d.payeSiege = e.target.checked }), "Payé par JT Corpo")),
       h("div", { class: "field full" }, h("label", null, "Note"), h("textarea", { rows: 3, "aria-label": "Note", oninput: e => d.note = e.target.value }, d.note || "")),
       h("datalist", { id: "dl-devis" }, [...new Set(db.achats.map(x => x.devis))].map(v => h("option", { value: v }))))],
-      [a ? ["Supprimer", async () => { if (confirm("Supprimer cet achat ? Le stock de l'article baissera d'autant.") && await supprimer("achats", a.id)) { fermer(); render(); } }, "danger"] : null,
+      [a ? ["Supprimer", async () => { if (confirm(a.articleId === TRANSPORT ? "Supprimer cette ligne de transport ?" : "Supprimer cet achat ? Le stock de l'article baissera d'autant.") && await supprimer("achats", a.id)) { fermer(); render(); } }, "danger"] : null,
        ["Enregistrer", async () => {
         if (!d.articleId || !String(d.devis).trim()) return toast("Choisissez l'article et indiquez le numéro de devis.");
-        d.devis = String(d.devis).trim(); d.quantite = num(d.quantite); delete d.taille; if (d.tailles && !Object.values(d.tailles).some(x => x)) delete d.tailles; d.puht = num(d.puht); d.totalHT = r2(d.quantite * d.puht);
+        d.devis = String(d.devis).trim(); d.quantite = d.articleId === TRANSPORT ? 1 : num(d.quantite); delete d.taille; if (d.tailles && !Object.values(d.tailles).some(x => x)) delete d.tailles; d.puht = num(d.puht); d.totalHT = r2(d.quantite * d.puht);
         d.libelleDevis = db.achats.find(x => x.devis === d.devis)?.libelleDevis || "Devis " + d.devis; d.date = d.date || null; d.facture = String(d.facture || "").trim(); d.payeSiege = !!d.payeSiege; if (a && d.facture !== (a.facture || "")) delete d.sellsyFactureId; d.note = String(d.note || "").trim();
         if (!a) { d.id = uid("ach"); const meme = db.achats.find(x => x.devis === d.devis && x.sellsyDevisId); if (meme) d.sellsyDevisId = meme.sellsyDevisId; }
         if (await sauver("achats", d)) { fermer(); render(); } }, "primary"]]);
