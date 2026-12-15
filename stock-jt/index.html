@@ -181,7 +181,9 @@ body.verrou .wrap { display: none; }
 .gbtn { font: 500 15px var(--body); min-height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid var(--ink); background: var(--ink); color: var(--bg); cursor: pointer; }
 .gbtn.secondaire { background: transparent; color: var(--ink); }
 
-@media (max-width: 860px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid2 { grid-template-columns: 1fr; } }
+.stats.cinq { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .stats.cinq { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .stats, .stats.cinq { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid2 { grid-template-columns: 1fr; } }
 @media (max-width: 520px) { .fields { grid-template-columns: 1fr; } .wrap { padding-block: 24px 40px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 @media print { .tabs, .toolbar, .top-right, .user-chip, .btn { display: none !important; } body { background: #fff; } }
@@ -587,12 +589,22 @@ body.verrou .wrap { display: none; }
     const aRegler = db.commandes.filter(c => c.etat === "À régler").reduce((s, c) => s + c._total, 0);
     const aFact = db.commandes.filter(c => c.etat === "À facturer");
     const bas = C.stock.filter(s => s.achete && s.actuel <= s.achete * SEUIL_BAS).sort((a, b) => a.actuel - b.actuel).slice(0, 8);
+    // Remises prises en charge par JT SA : sur les commandes cochées « Remise Smartform », écart entre le prix de vente habituel (catalogue) et le prix remisé, par unité vendue.
+    const rem = new Map();
+    for (const c of db.commandes) { if (!c.remiseSmartform || c.etat === "Annulée") continue;
+      for (const l of c.lignes || []) { const a = C.art.get(l.articleId), pv = a && a.prixActuel;
+        if (!pv || !l.quantite || !(l.puht >= 0) || pv - l.puht < 0.005) continue;
+        const r = rem.get(a.id) || { a, pv, qte: 0, paye: 0, cmds: new Set() }; r.qte += l.quantite; r.paye += l.puht * l.quantite; r.cmds.add(c.id); rem.set(a.id, r); } }
+    const remises = [...rem.values()].map(r => ({ ...r, ecart: r2(r.pv * r.qte - r.paye) })).sort((x, y) => y.ecart - x.ecart);
+    const totRemise = remises.reduce((t, r) => t + r.ecart, 0), nbCmdRemise = new Set(remises.flatMap(r => [...r.cmds])).size;
+    const voirRemises = () => { state.cmd.part = "remise"; state.cmd.q = state.cmd.tri = state.cmd.etat = state.cmd.source = state.cmd.agence = state.cmd.entite = ""; go("commandes"); };
     return [
-      h("div", { class: "stats" },
+      h("div", { class: "stats cinq" },
         stat(eur(valeur), "Valeur du stock restant (prix d'achat siège)", "", () => { state.stock.vue = "suivi"; go("stock"); }),
         stat(eur(reste), "Rétrocession restant à reverser", reste > 0.5 ? "alerte" : "ok", () => go("retro")),
         stat(eur(aRegler), "Factures en attente de règlement", "", () => { state.cmd.etat = "À régler"; go("commandes"); }),
-        stat(String(C.controles.length), "Points à vérifier" + (aFact.length ? ", dont " + aFact.length + " commande(s) non facturée(s)" : ""), C.controles.length ? "alerte" : "ok", () => go("controles"))),
+        stat(String(C.controles.length), "Points à vérifier" + (aFact.length ? ", dont " + aFact.length + " commande(s) non facturée(s)" : ""), C.controles.length ? "alerte" : "ok", () => go("controles")),
+        stat(eur(totRemise), "Remises prises en charge par JT SA (prix habituel − prix remisé)" + (nbCmdRemise ? ", sur " + nbCmdRemise + " commande" + (nbCmdRemise > 1 ? "s" : "") : ""), "", voirRemises)),
       h("div", { class: "grid2" },
         h("section", { class: "bloc" }, h("h2", null, "Derniers trimestres"),
           table(["Trimestre", ">À rétrocéder", ">Versé", ">Reste dû"], C.trimestres.filter(t => t.tri).slice(0, 6).map(t =>
@@ -602,6 +614,12 @@ body.verrou .wrap { display: none; }
           bas.length ? table(["Article", ">En stock", ">Acheté"], bas.map(s => h("tr", { class: "clic", onclick: () => { state.stock.q = s.a.nom; state.stock.cat = state.stock.niveau = state.stock.ligne = ""; state.stock.vue = "suivi"; go("stock"); } },
             h("td", null, s.a.nom), h("td", { class: "r " + (s.actuel < 0 ? "neg" : "bas") }, nb(s.actuel)), h("td", { class: "r" }, nb(s.achete)))))
             : h("p", { class: "muted", style: "margin:0" }, "Aucun article sous " + SEUIL_BAS * 100 + " % de la quantité achetée."))),
+      remises.length ? h("section", { class: "bloc" }, h("h2", null, "Remises prises en charge par JT SA"),
+        table(["Article", ">Quantité\nremisée", ">Prix\nhabituel HT", ">Prix\nremisé HT", ">Écart\npar unité", ">Pris en charge\npar JT SA"], remises.map(r =>
+          h("tr", { class: "clic", title: "Voir les commandes remisées", onclick: voirRemises }, h("td", null, r.a.nom), h("td", { class: "r" }, nb(r.qte)), h("td", { class: "r" }, eur(r.pv)),
+            h("td", { class: "r" }, eur(r.paye / r.qte)), h("td", { class: "r" }, eur(r.pv - r.paye / r.qte)), h("td", { class: "r" }, h("b", null, eur(r.ecart))))),
+          h("tr", null, h("td", { colSpan: 5 }, "Total sur " + nbCmdRemise + " commande" + (nbCmdRemise > 1 ? "s" : "") + " cochée" + (nbCmdRemise > 1 ? "s" : "") + " « Remise Smartform »"), h("td", { class: "r" }, eur(totRemise)))),
+        h("p", { class: "muted", style: "margin:8px 0 0;font-size:13px" }, "Écart entre le prix de vente HT du catalogue et le prix facturé, pour les commandes cochées « Remise Smartform » (hors commandes annulées).")) : null,
     ];
   }
 
