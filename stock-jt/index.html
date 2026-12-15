@@ -476,6 +476,8 @@ body.verrou .wrap { display: none; }
       const cible = { cmd: c.id }, nom = "Commande " + c.numero;
       if (vus.has(c.numero)) add("Doublon", true, nom + " est enregistrée deux fois.", cible); vus.set(c.numero, 1);
       if (c.etat === "Annulée") continue;
+      const cd = c.comparaisonDevis;
+      if (cd && (cd.ecarts || []).length && !c.factureVerifiee) add("Écart devis / facture", true, nom + " : le devis " + cd.devis + " et la facture " + cd.facture + " diffèrent. " + cd.ecarts.join(" ; ") + ". Cochez « Facture vérifiée » dans la commande si c'est normal.", cible);
       const douteuses = (c.lignes || []).filter(l => l.aVerifier);
       if (douteuses.length) add("Ligne de devis à vérifier", true, nom + " : " + douteuses.map(l => (C.art.get(l.articleId)?.nom || l.libelle) + " (" + l.aVerifier + ")").join(" ; ") + ". Ouvrez la commande, corrigez la ligne ou cliquez « C'est correct ».", cible);
       if (c._sansArticle) add("Produit à identifier", true, nom + " : " + c._sansArticle + " ligne(s) sans article du catalogue, non comptée(s) dans le stock ni la rétrocession.", cible);
@@ -863,6 +865,9 @@ body.verrou .wrap { display: none; }
       c?.importAuto ? h("div", { class: "banner" }, "Commande reprise automatiquement du nouveau site" + (c.lignesHorsCatalogue ? " (" + c.lignesHorsCatalogue + " ligne(s) hors catalogue non reprise(s))" : "") + (c.factureMensuelle ? ". Agence affiliée : la commande sera reprise sur la facture mensuelle de JOHN TAYLOR SA, qui est recherchée toutes les heures (lien Monday ou objet de la facture)." : ". La facture Sellsy et son état sont mis à jour toutes les heures tant qu'elle n'est pas réglée.")
         + (c.monday ? (c.monday.present ? " Présente sur Monday." : " Non trouvée sur Monday.") : "")) : null,
       c?.sellsyDetail ? h("div", { class: "banner" }, "Sur la facture Sellsy " + (c.sellsyDetail.facture || "") + (c.sellsyDetail.agence ? " (agence " + c.sellsyDetail.agence + ")" : "") + " : " + (c.sellsyDetail.lignes || []).map(l => l.libelle + (l.quantite != null ? " x " + l.quantite : "") + (l.puht != null ? " à " + eur(l.puht) : "")).join(", ") + (c.sellsyDetail.type !== "produits" && c.sellsyMontantHT != null ? ", soit " + eur(c.sellsyMontantHT) + " hors port." : ".")) : null,
+      c?.comparaisonDevis && !c.comparaisonDevis.groupee ? h("div", { class: "banner" }, (c.comparaisonDevis.ecarts || []).length
+        ? ["Le devis " + c.comparaisonDevis.devis + " et la facture " + c.comparaisonDevis.facture + " ne sont pas identiques :", h("ul", { style: "margin:6px 0 0;padding-left:20px" }, c.comparaisonDevis.ecarts.map(e => h("li", null, e)))]
+        : "Devis " + c.comparaisonDevis.devis + " et facture " + c.comparaisonDevis.facture + " comparés : mêmes produits, mêmes quantités, mêmes montants.") : null,
       c?.ecartSite ? h("div", { class: "banner" }, "Le site indiquait " + eur(c.ecartSite.site) + " et la facture " + eur(c.ecartSite.facture) + " : les lignes ont été ajustées sur la facture.") : null,
       c?.montantsEstimes ? h("div", { class: "banner" }, "Commande reprise du tableau de gestion : le total est celui de la facture, mais sa répartition par ligne est estimée. Corrigez les lignes si besoin.") : null,
       h("div", { class: "fields" },
@@ -878,7 +883,7 @@ body.verrou .wrap { display: none; }
         h("label", { class: "check field full" }, h("input", { type: "checkbox", checked: !!d.erreurMontant, onchange: e => d.erreurMontant = e.target.checked }), "Erreur de montant facturation (le montant facturé est faux : la commande ressort en couleur dans tout l'outil)"),
         h("div", { class: "field full" }, h("label", null, "Note"), h("textarea", { value: d.note || "", oninput: e => d.note = e.target.value }))),
       h("div", null, h("h2", { style: "margin-bottom:8px" }, "Produits (hors frais de port)"),
-        d.source === "Hors site" && !(c?.lignes || []).length ? h("p", { class: "muted", style: "margin:0 0 8px;font-size:13px" }, "Avec un numéro de devis Sellsy (ex. D-16671), vous pouvez laisser les produits vides : ils seront repris du devis dans l'heure, hors frais de port. Les produits non reconnus seront à identifier.") : null,
+        d.source === "Hors site" && !(c?.lignes || []).length ? h("p", { class: "muted", style: "margin:0 0 8px;font-size:13px" }, "Avec un numéro de devis Sellsy (ex. D-16671) ou un numéro de facture Sellsy, vous pouvez laisser les produits vides : ils seront repris dans l'heure, hors frais de port, de la facture si elle est renseignée, sinon du devis. Les produits non reconnus seront à identifier.") : null,
         h("div", { class: "scroll" }, h("table", { class: "lignes" }, h("thead", null, h("tr", null, ["Article", "Quantité", "PU HT", "Total HT", ""].map(t => h("th", null, t)))), tbody,
           h("tfoot", null, h("tr", null, h("td", { colSpan: 3 }, h("button", { class: "btn small", onclick: () => { const l = { articleId: "", libelle: "", quantite: 0, puht: 0, totalHT: 0 }; d.lignes.push(l); tbody.append(ligne(l)); } }, "+ Ajouter un produit")), h("td", { class: "r" }, totalEl), h("td")))))),
       h("datalist", { id: "dl-agences" }, db.entites.map(e => h("option", { value: e.agence }))),
@@ -889,14 +894,16 @@ body.verrou .wrap { display: none; }
         if (!d.numero) return toast("Indiquez le numéro de devis Sellsy ou de commande.");
         d.lignes = d.lignes.filter(l => l.articleId || l.libelle || l.quantite);
         // Commande manuelle sans produit mais avec un numéro de devis Sellsy : les lignes seront reprises du devis par la mise à jour horaire.
-        const parDevis = !d.lignes.length && d.source === "Hors site" && /(^|\D)\d{5}(\D|$)/.test(d.numero);
-        if (!d.lignes.length && !parDevis) return toast("Ajoutez au moins un produit, ou indiquez le numéro du devis Sellsy pour reprendre ses lignes.");
-        if (parDevis) delete d.devisRepris;
+        // ou avec un numéro de facture Sellsy : les lignes sont alors reprises de la facture.
+        const cinq = t => /(^|\D)\d{5}(\D|$)/.test(String(t || ""));
+        const parFacture = !d.lignes.length && d.source === "Hors site" && cinq(d.facture), parDevis = !d.lignes.length && d.source === "Hors site" && (parFacture || cinq(d.numero));
+        if (!d.lignes.length && !parDevis) return toast("Ajoutez au moins un produit, ou indiquez le numéro du devis ou de la facture Sellsy pour reprendre ses lignes.");
+        if (parDevis) { delete d.devisRepris; delete d.factureReprise; }
         if (neuf) { d.id = slug(d.numero) || uid("cmd"); if (db.commandes.some(x => x.id === d.id)) return toast("Une commande porte déjà ce numéro."); d.saisiePar = state.me.email; }
         for (const k of Object.keys(d)) if (k.startsWith("_")) delete d[k];
         if (c && (d.facture || "") !== (c.facture || "")) { delete d.sellsyFactureId; }
         d.totalHT = r2(d.lignes.reduce((t, l) => t + (l.totalHT || 0), 0)); delete d.aCompleter; if (!neuf) delete d.montantsEstimes;
-        if (await sauver("commandes", d, parDevis ? "Commande enregistrée. Ses produits seront repris du devis Sellsy dans l'heure." : neuf ? "Commande ajoutée." : "Commande enregistrée.")) { fermer(); render(); }
+        if (await sauver("commandes", d, parDevis ? "Commande enregistrée. Ses produits seront repris " + (parFacture ? "de la facture" : "du devis") + " Sellsy dans l'heure." : neuf ? "Commande ajoutée." : "Commande enregistrée.")) { fermer(); render(); }
       }, "primary"]]);
   }
 
