@@ -119,6 +119,8 @@ tbody tr.clic { cursor: pointer; transition: background-color .12s var(--ease); 
 tbody tr.clic:hover { background: var(--hover); }
 /* Commande marquée « Erreur de montant facturation » : la ligne ressort partout où la commande apparaît. */
 tbody tr.erreur { background: color-mix(in srgb, var(--magenta) 11%, transparent); box-shadow: inset 4px 0 0 var(--magenta); }
+tbody tr.averifier { background: color-mix(in srgb, var(--warn) 13%, transparent); box-shadow: inset 4px 0 0 var(--warn); }
+tbody tr.averifier .raison { display: flex; gap: 8px; align-items: center; margin-top: 6px; font-size: 13px; color: var(--warn); font-weight: 600; }
 tbody tr.erreur.clic:hover { background: color-mix(in srgb, var(--magenta) 18%, transparent); }
 tfoot td { font-weight: 600; border-top: 2px solid var(--line); border-bottom: 0; }
 td .sub { color: var(--muted); font-size: 12px; display: block; }
@@ -474,6 +476,8 @@ body.verrou .wrap { display: none; }
       const cible = { cmd: c.id }, nom = "Commande " + c.numero;
       if (vus.has(c.numero)) add("Doublon", true, nom + " est enregistrée deux fois.", cible); vus.set(c.numero, 1);
       if (c.etat === "Annulée") continue;
+      const douteuses = (c.lignes || []).filter(l => l.aVerifier);
+      if (douteuses.length) add("Ligne de devis à vérifier", true, nom + " : " + douteuses.map(l => (C.art.get(l.articleId)?.nom || l.libelle) + " (" + l.aVerifier + ")").join(" ; ") + ". Ouvrez la commande, corrigez la ligne ou cliquez « C'est correct ».", cible);
       if (c._sansArticle) add("Produit à identifier", true, nom + " : " + c._sansArticle + " ligne(s) sans article du catalogue, non comptée(s) dans le stock ni la rétrocession.", cible);
       if (!c._tri) add("Trimestre manquant", true, nom + " n'a ni date ni trimestre : " + eur(c._retro) + " hors des totaux trimestriels.", cible);
       if (c.etat === "Inconnu") add("État de facture inconnu", false, nom + " (" + eur(c._total) + ") : facture et paiement à renseigner.", cible);
@@ -777,7 +781,7 @@ body.verrou .wrap { display: none; }
     const f = state.cmd, q = slug(f.q);
     const tris = [...new Set(db.commandes.map(c => c._tri))].sort().reverse();
     const valeurs = k => [...new Set(db.commandes.map(c => c[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
-    const PART = { remise: ["Remise Smartform", c => !!c.remiseSmartform], mensuelle: ["Facture mensuelle", c => !!c.factureMensuelle], verifiee: ["Facture vérifiée", c => !!c.factureVerifiee], erreur: ["Erreur de montant facturation", c => !!c.erreurMontant], identifier: ["Produits à identifier", c => !!c._sansArticle], exclue: ["Exclue de la rétrocession", c => !!c.retroExclue], horsStock: ["Non déduite du stock", c => !!c.horsStock] };
+    const PART = { remise: ["Remise Smartform", c => !!c.remiseSmartform], mensuelle: ["Facture mensuelle", c => !!c.factureMensuelle], verifiee: ["Facture vérifiée", c => !!c.factureVerifiee], erreur: ["Erreur de montant facturation", c => !!c.erreurMontant], identifier: ["Produits à identifier", c => !!c._sansArticle], exclue: ["Exclue de la rétrocession", c => !!c.retroExclue], horsStock: ["Non déduite du stock", c => !!c.horsStock], averifier: ["Lignes de devis à vérifier", c => (c.lignes || []).some(l => l.aVerifier)] };
     const rows = db.commandes.filter(c => (!f.tri || c._tri === (f.tri === "aucun" ? "" : f.tri)) && (!f.etat || c.etat === f.etat) && (!f.source || c.source === f.source)
       && (!f.agence || (c.agence || "") === f.agence) && (!f.entite || (c.factureA || "") === f.entite) && (!f.part || PART[f.part][1](c))
       && (!q || slug([c.numero, c.agence, c.contact, c.factureA, c.facture, c.ville, (c.lignes || []).map(l => l.libelle).join(" ")].join(" ")).includes(q)))
@@ -797,7 +801,7 @@ body.verrou .wrap { display: none; }
         h("tr", { class: "clic" + (c.erreurMontant ? " erreur" : ""), onclick: () => pCommande(c) },
           h("td", null, lienSellsy("devis", c.sellsyDevisId, c.numero), h("span", { class: "sub" }, c.source)), h("td", null, dateFr(c.date), h("span", { class: "sub" }, triFr(c._tri))),
           h("td", null, c.agence || c.ville || "—", h("span", { class: "sub" }, c.factureA || "")),
-          h("td", null, (c.lignes || []).length + " ligne" + ((c.lignes || []).length > 1 ? "s" : ""), c._sansArticle ? h("span", { class: "sub neg" }, c._sansArticle + " à identifier") : null, c.remiseSmartform ? h("span", { class: "sub" }, "Remise Smartform") : null, c.horsStock ? h("span", { class: "sub" }, "Non déduite du stock") : null, c.erreurMontant ? h("span", { class: "sub neg" }, "Erreur de montant facturation") : null),
+          h("td", null, (c.lignes || []).length + " ligne" + ((c.lignes || []).length > 1 ? "s" : ""), c._sansArticle ? h("span", { class: "sub neg" }, c._sansArticle + " à identifier") : null, (c.lignes || []).some(l => l.aVerifier) ? h("span", { class: "sub bas" }, (c.lignes || []).filter(l => l.aVerifier).length + " à vérifier") : null, c.remiseSmartform ? h("span", { class: "sub" }, "Remise Smartform") : null, c.horsStock ? h("span", { class: "sub" }, "Non déduite du stock") : null, c.erreurMontant ? h("span", { class: "sub neg" }, "Erreur de montant facturation") : null),
           h("td", null, lienFacture(c)), h("td", null, etatEl(c.etat)),
           h("td", { class: "r" }, eur(c._total)), h("td", { class: "r" }, c.retroExclue ? h("span", { class: "tag" }, "exclue") : eur(c._retro)))),
         h("tr", null, h("td", { colSpan: 6 }, rows.length + " commandes" + (rows.length > 400 ? " (400 affichées, affinez le filtre)" : "")), h("td", { class: "r" }, eur(tot)), h("td", { class: "r" }, eur(totR))))
@@ -842,10 +846,13 @@ body.verrou .wrap { display: none; }
       const selT = h("select", { "aria-label": "Taille", style: "margin-top:6px", onchange: e => { l.taille = e.target.value; } });
       const majT = () => { const a = C.art.get(l.articleId), ts = a?.tailles || []; selT.hidden = !ts.length; if (!ts.length) { delete l.taille; return; } const t = tailleDe(a, l); selT.replaceChildren(h("option", { value: "" }, "Taille à préciser…"), ...ts.map(x => h("option", { value: x, selected: x === t }, x))); };
       majT();
-      const tr = h("tr", null,
-        h("td", null, h("select", { "aria-label": "Article", onchange: e => { l.articleId = e.target.value || null; const a = C.art.get(l.articleId); majT(); if (a) { if (!l.libelle || neuf) l.libelle = a.nom; if (!l.puht && a.prixActuel) { l.puht = a.prixActuel; pu.value = l.puht; l.totalHT = r2(l.puht * l.quantite); tot.value = l.totalHT || ""; maj(); } } } },
+      // Ligne reprise d'un devis Sellsy avec une incohérence : mise en avant jusqu'à correction ou validation.
+      const lever = () => { delete l.aVerifier; tr.classList.remove("averifier"); raison?.remove(); };
+      const raison = l.aVerifier ? h("div", { class: "raison" }, h("span", null, "À vérifier : " + l.aVerifier), h("button", { class: "btn small", type: "button", onclick: () => lever() }, "C'est correct")) : null;
+      const tr = h("tr", { class: l.aVerifier ? "averifier" : "" },
+        h("td", null, h("select", { "aria-label": "Article", onchange: e => { l.articleId = e.target.value || null; const a = C.art.get(l.articleId); majT(); if (l.aVerifier && /non reconnu/.test(l.aVerifier) && a) lever(); if (a) { if (!l.libelle || neuf) l.libelle = a.nom; if (!l.puht && a.prixActuel) { l.puht = a.prixActuel; pu.value = l.puht; l.totalHT = r2(l.puht * l.quantite); tot.value = l.totalHT || ""; maj(); } } } },
           h("option", { value: "" }, l.libelle && !l.articleId ? "À identifier : " + l.libelle.slice(0, 40) : "Choisir un article…"), arts.map(a => h("option", { value: a.id, selected: a.id === l.articleId }, a.nom + (a.enStock ? "" : " (hors stock)")))),
-          selT, l.libelle && l.articleId && l.libelle !== C.art.get(l.articleId)?.nom ? h("span", { class: "sub" }, l.libelle) : null),
+          selT, l.libelle && l.articleId && l.libelle !== C.art.get(l.articleId)?.nom ? h("span", { class: "sub" }, l.libelle) : null, raison),
         h("td", null, qte), h("td", null, pu), h("td", null, tot),
         h("td", null, h("button", { class: "icon-btn", "aria-label": "Retirer la ligne", onclick: () => { d.lignes.splice(d.lignes.indexOf(l), 1); tr.remove(); maj(); } }, croix())));
       return tr;
