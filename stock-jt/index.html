@@ -547,7 +547,11 @@ body.verrou .wrap { display: none; }
     if (!db.articles.length && state.tab !== "reglages") return $("#vue").replaceChildren(h("div", { class: "empty" }, h("strong", null, "L'outil est vide pour l'instant"),
       "Importez le fichier de départ (historique des commandes, achats du siège, catalogue et agences) depuis les réglages.",
       h("button", { class: "btn primary", onclick: () => go("reglages") }, "Ouvrir les réglages")));
+    // Même onglet réaffiché (fiche fermée, enregistrement, filtre) : chaque tableau garde sa position de défilement.
+    const garde = render.tab === state.tab ? [...document.querySelectorAll("#vue .scroll")].map(z => [z.scrollTop, z.scrollLeft]) : [];
+    render.tab = state.tab;
     $("#vue").replaceChildren(...[(vues[state.tab] || vSynthese)()].flat());
+    document.querySelectorAll("#vue .scroll").forEach((z, i) => { if (garde[i]) { z.scrollTop = garde[i][0]; z.scrollLeft = garde[i][1]; } });
     popupPrix();
   }
   // Pop-up d'alerte : s'ouvre à l'arrivée sur l'outil, puis dès qu'un nouveau produit change de prix d'achat.
@@ -792,7 +796,7 @@ body.verrou .wrap { display: none; }
     const sel = (lbl, key, opts) => h("select", { "aria-label": lbl, onchange: e => { f[key] = e.target.value; render(); } }, h("option", { value: "" }, lbl), opts.map(o => Array.isArray(o) ? o : [o, o]).map(([v, t]) => h("option", { value: v, selected: v === f[key] }, t)));
     // Pointage : case cochée quand la commande a été vérifiée (champ pointee), enregistrée tout de suite.
     const pointer = c => h("input", { type: "checkbox", checked: !!c.pointee, "aria-label": "Commande " + c.numero + " vérifiée", title: "Cochez quand la commande est vérifiée", style: "width:18px;height:18px;accent-color:var(--magenta)", onclick: e => e.stopPropagation(),
-      onchange: async e => { const v = e.target.checked, haut = document.querySelector(".scroll")?.scrollTop || 0, y = window.scrollY; if (await sauver("commandes", { ...nettoyer(c), pointee: v }, "Commande " + c.numero + (v ? " : pointée." : " : pointage retiré."))) { render(); const z = document.querySelector(".scroll"); if (z) z.scrollTop = haut; window.scrollTo(0, y); } else e.target.checked = !v; } });
+      onchange: async e => { const v = e.target.checked; if (await sauver("commandes", { ...nettoyer(c), pointee: v }, "Commande " + c.numero + (v ? " : pointée." : " : pointage retiré."))) render(); else e.target.checked = !v; } });
     return [
       h("div", { class: "toolbar" },
         h("input", { type: "search", placeholder: "N° de commande, agence, facture, produit…", value: f.q, "aria-label": "Chercher une commande", oninput: e => { f.q = e.target.value; clearTimeout(vCommandes.t); vCommandes.t = setTimeout(() => { render(); const z = $('input[aria-label="Chercher une commande"]'); if (z) { z.focus(); z.setSelectionRange(z.value.length, z.value.length); } }, 250); } }),
