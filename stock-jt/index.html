@@ -109,9 +109,9 @@ button.stat:hover { border-color: color-mix(in srgb, var(--ink) 40%, var(--line)
 .banner pre { white-space: pre-wrap; background: var(--hover); border-radius: 8px; padding: 12px; font-size: 12px; color: var(--ink); overflow-x: auto; }
 
 /* Tableaux */
-.scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.scroll { overflow: auto; max-height: calc(100vh - 96px); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
 table { border-collapse: collapse; width: 100%; font-size: 14px; }
-th { font: 500 12px/16px var(--body); color: var(--muted); text-align: left; padding: 12px; border-bottom: 1px solid var(--line); white-space: nowrap; background: var(--surface); position: sticky; top: 0; }
+th { font: 500 12px/16px var(--body); color: var(--muted); text-align: left; padding: 12px; border-bottom: 1px solid var(--line); white-space: nowrap; background: var(--surface); position: sticky; top: 0; z-index: 2; border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); }
 td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 tr:last-child td { border-bottom: 0; }
 td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -783,13 +783,16 @@ body.verrou .wrap { display: none; }
     const f = state.cmd, q = slug(f.q);
     const tris = [...new Set(db.commandes.map(c => c._tri))].sort().reverse();
     const valeurs = k => [...new Set(db.commandes.map(c => c[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
-    const PART = { remise: ["Remise Smartform", c => !!c.remiseSmartform], mensuelle: ["Facture mensuelle", c => !!c.factureMensuelle], verifiee: ["Facture vérifiée", c => !!c.factureVerifiee], erreur: ["Erreur de montant facturation", c => !!c.erreurMontant], identifier: ["Produits à identifier", c => !!c._sansArticle], exclue: ["Exclue de la rétrocession", c => !!c.retroExclue], horsStock: ["Non déduite du stock", c => !!c.horsStock], averifier: ["Lignes de devis à vérifier", c => (c.lignes || []).some(l => l.aVerifier)] };
+    const PART = { remise: ["Remise Smartform", c => !!c.remiseSmartform], mensuelle: ["Facture mensuelle", c => !!c.factureMensuelle], verifiee: ["Facture vérifiée", c => !!c.factureVerifiee], erreur: ["Erreur de montant facturation", c => !!c.erreurMontant], identifier: ["Produits à identifier", c => !!c._sansArticle], exclue: ["Exclue de la rétrocession", c => !!c.retroExclue], horsStock: ["Non déduite du stock", c => !!c.horsStock], pointee: ["Pointées (vérifiées)", c => !!c.pointee], nonPointee: ["Non pointées", c => !c.pointee], averifier: ["Lignes de devis à vérifier", c => (c.lignes || []).some(l => l.aVerifier)] };
     const rows = db.commandes.filter(c => (!f.tri || c._tri === (f.tri === "aucun" ? "" : f.tri)) && (!f.etat || c.etat === f.etat) && (!f.source || c.source === f.source)
       && (!f.agence || (c.agence || "") === f.agence) && (!f.entite || (c.factureA || "") === f.entite) && (!f.part || PART[f.part][1](c))
       && (!q || slug([c.numero, c.agence, c.contact, c.factureA, c.facture, c.ville, (c.lignes || []).map(l => l.libelle).join(" ")].join(" ")).includes(q)))
       .sort((a, b) => (b._tri || "9").localeCompare(a._tri || "9") || (b.date || "").localeCompare(a.date || ""));
     const tot = rows.reduce((s, c) => s + c._total, 0), totR = rows.reduce((s, c) => s + c._retro, 0);
     const sel = (lbl, key, opts) => h("select", { "aria-label": lbl, onchange: e => { f[key] = e.target.value; render(); } }, h("option", { value: "" }, lbl), opts.map(o => Array.isArray(o) ? o : [o, o]).map(([v, t]) => h("option", { value: v, selected: v === f[key] }, t)));
+    // Pointage : case cochée quand la commande a été vérifiée (champ pointee), enregistrée tout de suite.
+    const pointer = c => h("input", { type: "checkbox", checked: !!c.pointee, "aria-label": "Commande " + c.numero + " vérifiée", title: "Cochez quand la commande est vérifiée", style: "width:18px;height:18px;accent-color:var(--magenta)", onclick: e => e.stopPropagation(),
+      onchange: async e => { const v = e.target.checked, haut = document.querySelector(".scroll")?.scrollTop || 0, y = window.scrollY; if (await sauver("commandes", { ...nettoyer(c), pointee: v }, "Commande " + c.numero + (v ? " : pointée." : " : pointage retiré."))) { render(); const z = document.querySelector(".scroll"); if (z) z.scrollTop = haut; window.scrollTo(0, y); } else e.target.checked = !v; } });
     return [
       h("div", { class: "toolbar" },
         h("input", { type: "search", placeholder: "N° de commande, agence, facture, produit…", value: f.q, "aria-label": "Chercher une commande", oninput: e => { f.q = e.target.value; clearTimeout(vCommandes.t); vCommandes.t = setTimeout(() => { render(); const z = $('input[aria-label="Chercher une commande"]'); if (z) { z.focus(); z.setSelectionRange(z.value.length, z.value.length); } }, 250); } }),
@@ -799,14 +802,15 @@ body.verrou .wrap { display: none; }
         h("button", { class: "btn", onclick: () => exporterCsv("commandes-john-taylor.csv", [["N°", "Date", "Trimestre", "Origine", "Agence", "Facturé à", "Facture", "État", "Total produits HT", "À rétrocéder", "Détail"],
           ...rows.map(c => [c.numero, c.date || "", c._tri, c.source, c.agence || "", c.factureA || "", c.facture || c.factureNum || "", c.etat, r2(c._total), r2(c._retro), (c.lignes || []).map(l => l.quantite + " × " + l.libelle).join(" | ")])]) }, "Exporter"),
         h("button", { class: "btn primary", onclick: () => pCommande(null) }, "+ Commande manuelle")),
-      rows.length ? table(["N°", "Date", "Agence", "Produits", "Facture", "État", ">Produits HT", ">À rétrocéder"], rows.slice(0, 400).map(c =>
-        h("tr", { class: "clic" + (c.erreurMontant ? " erreur" : ""), onclick: () => pCommande(c) },
+      rows.length ? table(["Vérifiée", "N°", "Date", "Agence", "Produits", "Facture", "État", ">Produits HT", ">À rétrocéder"], rows.slice(0, 400).map(c =>
+        h("tr", { class: "clic" + (c.erreurMontant ? " erreur" : "") + (c.pointee ? " pointee" : ""), onclick: () => pCommande(c) },
+          h("td", { style: "width:1%;cursor:default", onclick: e => e.stopPropagation() }, pointer(c)),
           h("td", null, lienSellsy("devis", c.sellsyDevisId, c.numero), h("span", { class: "sub" }, c.source)), h("td", null, dateFr(c.date), h("span", { class: "sub" }, triFr(c._tri))),
           h("td", null, c.agence || c.ville || "—", h("span", { class: "sub" }, c.factureA || "")),
           h("td", null, (c.lignes || []).length + " ligne" + ((c.lignes || []).length > 1 ? "s" : ""), c._sansArticle ? h("span", { class: "sub neg" }, c._sansArticle + " à identifier") : null, (c.lignes || []).some(l => l.aVerifier) ? h("span", { class: "sub bas" }, (c.lignes || []).filter(l => l.aVerifier).length + " à vérifier") : null, c.remiseSmartform ? h("span", { class: "sub" }, "Remise Smartform") : null, c.horsStock ? h("span", { class: "sub" }, "Non déduite du stock") : null, c.erreurMontant ? h("span", { class: "sub neg" }, "Erreur de montant facturation") : null),
           h("td", null, lienFacture(c)), h("td", null, etatEl(c.etat)),
           h("td", { class: "r" }, eur(c._total)), h("td", { class: "r" }, c.retroExclue ? h("span", { class: "tag" }, "exclue") : eur(c._retro)))),
-        h("tr", null, h("td", { colSpan: 6 }, rows.length + " commandes" + (rows.length > 400 ? " (400 affichées, affinez le filtre)" : "")), h("td", { class: "r" }, eur(tot)), h("td", { class: "r" }, eur(totR))))
+        h("tr", null, h("td", { colSpan: 7 }, rows.length + " commandes, " + rows.filter(c => c.pointee).length + " vérifiée(s)" + (rows.length > 400 ? " (400 affichées, affinez le filtre)" : "")), h("td", { class: "r" }, eur(tot)), h("td", { class: "r" }, eur(totR))))
         : h("div", { class: "empty" }, h("strong", null, "Aucune commande ne correspond"), "Modifiez la recherche ou les filtres."),
     ];
   }
