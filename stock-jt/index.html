@@ -1058,11 +1058,12 @@ body.verrou .wrap { display: none; }
         const ecart = s && w && (w.suivi ? w.quantite !== s.actuel : (w.etat === "instock" ? s.actuel <= 0 : s.actuel > 0));
         const celWoo = !w ? h("span", { class: "muted" }, "—") : w.suivi ? [h("span", { class: ecart ? "neg" : "" }, nb(w.quantite)), h("span", { class: "sub" }, ecart ? "écart de " + nb(w.quantite - s.actuel) : "identique")]
           : [h("span", { class: "tag" }, "non suivi"), h("span", { class: "sub", style: ecart ? "color:var(--magenta)" : "" }, w.etat === "outofstock" ? "en rupture" : "en vente")];
-        return h("tr", null, h("td", null, h("div", { class: "art" }, vignette(a, 44), h("div", null, a.nom, h("span", { class: "sub" }, a.categorie)))), h("td", null, bascule(a, "enStock")), h("td", null, bascule(a, "aRetroceder")), h("td", null, bascule(a, "enLigne")),
+        const stop = { style: "cursor:default", onclick: e => e.stopPropagation() };
+        return h("tr", { class: "clic", title: s ? "Voir les achats du siège et les commandes de ce produit" : "Ouvrir la fiche du produit", onclick: () => s ? pProduit(s) : pArticle(a) }, h("td", null, h("div", { class: "art" }, vignette(a, 44), h("div", null, a.nom, h("span", { class: "sub" }, a.categorie)))), h("td", stop, bascule(a, "enStock")), h("td", stop, bascule(a, "aRetroceder")), h("td", stop, bascule(a, "enLigne")),
           h("td", { class: "r " + (s && s.actuel < 0 ? "neg" : "") }, s ? h("b", null, nb(s.actuel)) : h("span", { class: "muted" }, "—")), h("td", { class: "r", title: w && w.le ? "Relevé du " + dateFr(w.le) : "" }, celWoo),
           h("td", { class: "r" }, a.prixActuel ? eur(a.prixActuel) : h("span", { class: "muted" }, "—")), h("td", { class: "r" }, s && s.pmp ? eur(s.pmp) : h("span", { class: "muted" }, "—")),
-          h("td", null, (a.woo || []).length ? (a.woo || []).map((w, n, l) => h("a", { href: w.lien, target: "_blank", rel: "noopener", title: w.nom, style: "color:inherit;display:block;white-space:nowrap" }, l.length > 1 ? "voir " + (n + 1) : "voir")) : h("span", { class: "tag" }, "absent")),
-          h("td", { class: "r" }, h("button", { class: "btn small", onclick: () => pArticle(a) }, "Modifier"))); }))),
+          h("td", { onclick: e => e.stopPropagation() }, (a.woo || []).length ? (a.woo || []).map((w, n, l) => h("a", { href: w.lien, target: "_blank", rel: "noopener", title: w.nom, style: "color:inherit;display:block;white-space:nowrap" }, l.length > 1 ? "voir " + (n + 1) : "voir")) : h("span", { class: "tag" }, "absent")),
+          h("td", { class: "r", onclick: e => e.stopPropagation() }, h("button", { class: "btn small", onclick: () => pArticle(a) }, "Modifier"))); }))),
     ];
   }
   function pArticle(a) {
