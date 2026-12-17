@@ -454,7 +454,7 @@ body.verrou .wrap { display: none; }
       const lotPrec = lotCourant ? lots[lots.indexOf(lotCourant) - 1] : null, lotSuiv = lotCourant ? lots[lots.indexOf(lotCourant) + 1] : null;
       // Alerte seulement si le prix de vente n'a pas déjà suivi : chez John Taylor le prix de vente reprend le prix d'achat du siège.
       const prixChange = !!(lotCourant && lotPrec && Math.abs(lotCourant.x.puht - lotPrec.x.puht) > 0.001 && s.a.prixRevuAchat !== lotCourant.x.id && s.a.prixActuel && Math.abs(s.a.prixActuel - lotCourant.x.puht) > 0.001);
-      return { ...s, theorique, actuel, ecart, pmp, valeur: Math.max(actuel, 0) * pmp, lots, lotCourant, lotPrec, lotSuiv, prixChange };
+      return { ...s, theorique, actuel, ecart, pmp, dernierPrix: lots.length ? lots[lots.length - 1].x.puht : 0, valeur: Math.max(actuel, 0) * pmp, lots, lotCourant, lotPrec, lotSuiv, prixChange };
     }).sort((x, y) => x.a.nom.localeCompare(y.a.nom, "fr"));
     const trimestres = [...tris.values()].sort((x, y) => (y.tri || "0").localeCompare(x.tri || "0"));
     C = { art, stock, trimestres, controles: [] };
@@ -747,7 +747,7 @@ body.verrou .wrap { display: none; }
       h("div", { class: "art", style: "gap:16px;align-items:flex-start" }, vignette(a, 110), h("div", { style: "display:grid;gap:4px" },
         h("span", { class: "muted" }, a.categorie + (enLigne(a) ? "" : " · hors ligne")),
         h("span", null, "Prix de vente HT : ", h("b", null, a.prixActuel ? eur(a.prixActuel) : "non renseigné")),
-        h("span", null, "Prix d'achat moyen du siège : ", h("b", null, s.pmp ? eur(s.pmp) : "aucun achat enregistré")),
+        h("span", null, "Dernier prix d'achat du siège : ", h("b", null, s.dernierPrix ? eur(s.dernierPrix) : "aucun achat enregistré")),
         s.inv ? h("span", { class: "muted" }, "Dernier comptage : " + nb(s.inv.quantite) + " le " + dateFr(s.inv.date)) : null)),
       h("div", { class: "stats", style: "grid-template-columns:repeat(4,minmax(0,1fr));gap:8px" }, mini(nb(s.achete), "Acheté par le siège"), mini(nb(s.vendu), "Commandé par les agences"), mini(nb(s.actuel), "En stock"), mini(eur(s.valeur), "Montant restant")),
       blocTailles(s),
@@ -1064,7 +1064,7 @@ body.verrou .wrap { display: none; }
           h("td", { class: "r " + (s && s.actuel < 0 ? "neg" : ""), title: s ? (s.inv ? "Compté " + nb(s.inv.quantite) + " le " + dateFr(s.inv.date) + (s.apresVente ? ", moins " + nb(s.apresVente) + " commandés depuis" : "") + (s.apresAchat ? ", plus " + nb(s.apresAchat) + " achetés depuis" : "") : "Jamais compté : achats du siège moins commandes des agences") : "" },
             s ? [h("b", null, nb(s.actuel)), h("span", { class: "sub" }, s.inv ? "compté " + nb(s.inv.quantite) + " le " + dateFr(s.inv.date) : "théorique"),
               s.inv && (s.apresVente || s.apresAchat) ? h("span", { class: "sub" }, [s.apresVente ? "− " + nb(s.apresVente) + " commandé" + (s.apresVente > 1 ? "s" : "") + " depuis" : "", s.apresAchat ? "+ " + nb(s.apresAchat) + " acheté" + (s.apresAchat > 1 ? "s" : "") + " depuis" : ""].filter(Boolean).join(", ")) : null] : h("span", { class: "muted" }, "—")), h("td", { class: "r", title: w && w.le ? "Relevé du " + dateFr(w.le) : "" }, celWoo),
-          h("td", { class: "r" }, a.prixActuel ? eur(a.prixActuel) : h("span", { class: "muted" }, "—")), h("td", { class: "r" }, s && s.pmp ? eur(s.pmp) : h("span", { class: "muted" }, "—")),
+          h("td", { class: "r" }, a.prixActuel ? eur(a.prixActuel) : h("span", { class: "muted" }, "—")), h("td", { class: "r", title: "Prix unitaire du dernier achat du siège" }, s && s.dernierPrix ? eur(s.dernierPrix) : h("span", { class: "muted" }, "—")),
           h("td", { onclick: e => e.stopPropagation() }, (a.woo || []).length ? (a.woo || []).map((w, n, l) => h("a", { href: w.lien, target: "_blank", rel: "noopener", title: w.nom, style: "color:inherit;display:block;white-space:nowrap" }, l.length > 1 ? "voir " + (n + 1) : "voir")) : h("span", { class: "tag" }, "absent")),
           h("td", { class: "r", onclick: e => e.stopPropagation() }, h("button", { class: "btn small", onclick: () => pArticle(a) }, "Modifier"))); }))),
     ];
