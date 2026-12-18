@@ -257,6 +257,8 @@ body.verrou .wrap { display: none; }
   const finTri = t => { const y = +t.slice(0, 4), q = +t.slice(6); return new Date(Date.UTC(y, q * 3, 0)).toISOString().slice(0, 10); };
   const joursDepuis = d => d ? Math.floor((Date.now() - Date.parse(d)) / 864e5) : null;
   const slug = s => String(s).normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+  // Texte normalisé pour les recherches, sans la limite de 60 caractères de slug (qui coupait la fin du texte cherché).
+  const norme = s => String(s ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   // Le numéro « HS » (hors site, sans numéro propre) peut être porté par plusieurs commandes.
   const numLibre = n => String(n ?? "").trim().toLowerCase() === "hs";
   const uid = p => p + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -786,13 +788,17 @@ body.verrou .wrap { display: none; }
   }
 
   function vCommandes() {
-    const f = state.cmd, q = slug(f.q);
+    const f = state.cmd, q = norme(f.q);
+    // Numéro de facture complet (F-AAAAMMJJ-NNNNN) : les anciennes commandes ne gardent que les 5 derniers chiffres.
+    const qFact = /^f-?(?:\d{8}-?)?(\d{5})$/.exec(q)?.[1];
+    const factures = c => [c.facture, c.factureNum, c.sellsyDetail?.facture, c.comparaisonDevis?.facture, c.comparaisonDevis?.devis];
     const tris = [...new Set(db.commandes.map(c => c._tri))].sort().reverse();
     const valeurs = k => [...new Set(db.commandes.map(c => c[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
     const PART = { remise: ["Remise Smartform", c => !!c.remiseSmartform], mensuelle: ["Facture mensuelle", c => !!c.factureMensuelle], verifiee: ["Facture vérifiée", c => !!c.factureVerifiee], erreur: ["Erreur de montant facturation", c => !!c.erreurMontant], identifier: ["Produits à identifier", c => !!c._sansArticle], exclue: ["Exclue de la rétrocession", c => !!c.retroExclue], horsStock: ["Non déduite du stock", c => !!c.horsStock], pointee: ["Pointées (vérifiées)", c => !!c.pointee], nonPointee: ["Non pointées", c => !c.pointee], averifier: ["Lignes de devis à vérifier", c => (c.lignes || []).some(l => l.aVerifier)] };
     const rows = db.commandes.filter(c => (!f.tri || c._tri === (f.tri === "aucun" ? "" : f.tri)) && (!f.etat || c.etat === f.etat) && (!f.source || c.source === f.source)
       && (!f.agence || (c.agence || "") === f.agence) && (!f.entite || (c.factureA || "") === f.entite) && (!f.part || PART[f.part][1](c))
-      && (!q || slug([c.numero, c.agence, c.contact, c.factureA, c.facture, c.ville, (c.lignes || []).map(l => l.libelle).join(" ")].join(" ")).includes(q)))
+      && (!q || norme([c.numero, c.agence, c.contact, c.factureA, ...factures(c), c.ville, (c.lignes || []).map(l => l.libelle).join(" ")].join(" ")).includes(q)
+        || (qFact && factures(c).some(x => norme(x).split("-").includes(qFact)))))
       .sort((a, b) => (b._tri || "9").localeCompare(a._tri || "9") || (b.date || "").localeCompare(a.date || ""));
     const tot = rows.reduce((s, c) => s + c._total, 0), totR = rows.reduce((s, c) => s + c._retro, 0);
     const sel = (lbl, key, opts) => h("select", { "aria-label": lbl, onchange: e => { f[key] = e.target.value; render(); } }, h("option", { value: "" }, lbl), opts.map(o => Array.isArray(o) ? o : [o, o]).map(([v, t]) => h("option", { value: v, selected: v === f[key] }, t)));
@@ -989,8 +995,8 @@ body.verrou .wrap { display: none; }
     for (const a of db.achats) { const g = par.get(a.devis) || { devis: a.devis, lib: a.libelleDevis || a.devis, lignes: [], total: 0 }; g.lignes.push(a); g.sellsy = g.sellsy || a.sellsyDevisId; g.total += a.totalHT; par.set(a.devis, g); }
     const tous = [...par.values()];
     const vue = state.achatsVue || "devis";
-    const f = state.achats, q = slug(f.q);
-    const garde = (a, lib) => (!f.an || String(a.date || "").slice(0, 4) === f.an) && (!q || slug([nomAchat(a), a.devis, lib].join(" ")).includes(q));
+    const f = state.achats, q = norme(f.q);
+    const garde = (a, lib) => (!f.an || String(a.date || "").slice(0, 4) === f.an) && (!q || norme([nomAchat(a), a.devis, a.facture, lib].join(" ")).includes(q));
     const groupes = tous.map(g => { const lignes = g.lignes.filter(a => garde(a, g.lib)); return { ...g, lignes, total: lignes.reduce((s, a) => s + a.totalHT, 0) }; }).filter(g => g.lignes.length);
     const affichees = groupes.flatMap(g => g.lignes), somme = l => l.reduce((s, a) => s + a.totalHT, 0), payees = affichees.filter(a => a.payeSiege), filtre = f.q || f.an;
     const cocher = a => h("input", { type: "checkbox", checked: !!a.payeSiege, "aria-label": "Payé par JT Corpo", title: "Payé par JT Corpo", style: "width:18px;height:18px;accent-color:var(--magenta)", onclick: e => e.stopPropagation(),
