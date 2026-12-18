@@ -818,9 +818,12 @@ body.verrou .wrap { display: none; }
         : h("div", { class: "empty" }, h("strong", null, "Aucune commande ne correspond"), "Modifiez la recherche ou les filtres."),
     ];
   }
-  function pCommande(c) {
+  // modele : commande à dupliquer. La copie s'ouvre comme une nouvelle commande manuelle, rien n'est enregistré avant « Enregistrer ».
+  function pCommande(c, modele) {
     const neuf = !c;
-    const d = c ? JSON.parse(JSON.stringify(c)) : { id: "", numero: "", source: "Hors site", date: auj(), trimestre: "", agence: "", factureA: "", facture: "", etat: "À facturer", retroExclue: false, note: "", lignes: [{ articleId: "", libelle: "", quantite: 0, puht: 0, totalHT: 0 }] };
+    const d = c ? JSON.parse(JSON.stringify(c)) : modele ? { id: "", numero: "", source: "Hors site", date: auj(), trimestre: "", agence: modele.agence || "", factureA: modele.factureA || "", facture: "", etat: "À facturer",
+      retroExclue: !!modele.retroExclue, remiseSmartform: !!modele.remiseSmartform, note: "",
+      lignes: (modele.lignes || []).map(l => ({ articleId: l.articleId || "", libelle: l.libelle || "", quantite: l.quantite || 0, puht: l.puht || 0, totalHT: l.totalHT || 0, ...(l.taille ? { taille: l.taille } : {}) })) } : { id: "", numero: "", source: "Hors site", date: auj(), trimestre: "", agence: "", factureA: "", facture: "", etat: "À facturer", retroExclue: false, note: "", lignes: [{ articleId: "", libelle: "", quantite: 0, puht: 0, totalHT: 0 }] };
     const arts = [...db.articles].sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
     const i = (k, props) => h("input", { value: d[k] ?? "", oninput: e => d[k] = e.target.value, ...props });
     const s = (k, opts) => h("select", { onchange: e => d[k] = e.target.value }, opts.map(o => h("option", { value: o, selected: o === d[k] }, o)));
@@ -869,7 +872,8 @@ body.verrou .wrap { display: none; }
     }
     tbody.append(...d.lignes.map(ligne)); maj();
     const excl = h("input", { type: "checkbox", checked: !!d.retroExclue, onchange: e => d.retroExclue = e.target.checked });
-    panneau(neuf ? "Nouvelle commande manuelle" : "Commande " + c.numero, [
+    panneau(modele ? "Copie de la commande " + modele.numero : neuf ? "Nouvelle commande manuelle" : "Commande " + c.numero, [
+      modele ? h("div", { class: "banner" }, "Copie de la commande " + modele.numero + " : agence, entité facturée et produits repris. Indiquez le nouveau numéro, vérifiez la date et les quantités, puis enregistrez. La commande d'origine n'est pas modifiée.") : null,
       c?.importAuto ? h("div", { class: "banner" }, "Commande reprise automatiquement du nouveau site" + (c.lignesHorsCatalogue ? " (" + c.lignesHorsCatalogue + " ligne(s) hors catalogue non reprise(s))" : "") + (c.factureMensuelle ? ". Agence affiliée : la commande sera reprise sur la facture mensuelle de JOHN TAYLOR SA, qui est recherchée toutes les heures (lien Monday ou objet de la facture)." : ". La facture Sellsy et son état sont mis à jour toutes les heures tant qu'elle n'est pas réglée.")
         + (c.monday ? (c.monday.present ? " Présente sur Monday." : " Non trouvée sur Monday.") : "")) : null,
       c?.sellsyDetail ? h("div", { class: "banner" }, "Sur la facture Sellsy " + (c.sellsyDetail.facture || "") + (c.sellsyDetail.agence ? " (agence " + c.sellsyDetail.agence + ")" : "") + " : " + (c.sellsyDetail.lignes || []).map(l => l.libelle + (l.quantite != null ? " x " + l.quantite : "") + (l.puht != null ? " à " + eur(l.puht) : "")).join(", ") + (c.sellsyDetail.type !== "produits" && c.sellsyMontantHT != null ? ", soit " + eur(c.sellsyMontantHT) + " hors port." : ".")) : null,
@@ -879,7 +883,7 @@ body.verrou .wrap { display: none; }
       c?.ecartSite ? h("div", { class: "banner" }, "Le site indiquait " + eur(c.ecartSite.site) + " et la facture " + eur(c.ecartSite.facture) + " : les lignes ont été ajustées sur la facture.") : null,
       c?.montantsEstimes ? h("div", { class: "banner" }, "Commande reprise du tableau de gestion : le total est celui de la facture, mais sa répartition par ligne est estimée. Corrigez les lignes si besoin.") : null,
       h("div", { class: "fields" },
-        champ(neuf ? "N° de devis Sellsy ou de commande" : "N° de commande", i("numero", { placeholder: "ex. D-16671", disabled: !neuf && d.source !== "Hors site" })),
+        champ(neuf ? "N° de devis Sellsy ou de commande" : "N° de commande", i("numero", { placeholder: "ex. D-16671" })),
         champ("Origine", s("source", SOURCES)),
         champ("Date", i("date", { type: "date" })), champ("Trimestre (si pas de date)", i("trimestre", { placeholder: "ex. 2026-T4" })),
         champ("Agence", agence), champ("Facturé à", blocFact),
@@ -896,6 +900,7 @@ body.verrou .wrap { display: none; }
           h("tfoot", null, h("tr", null, h("td", { colSpan: 3 }, h("button", { class: "btn small", onclick: () => { const l = { articleId: "", libelle: "", quantite: 0, puht: 0, totalHT: 0 }; d.lignes.push(l); tbody.append(ligne(l)); } }, "+ Ajouter un produit")), h("td", { class: "r" }, totalEl), h("td")))))),
       h("datalist", { id: "dl-agences" }, db.entites.map(e => h("option", { value: e.agence }))),
     ], [
+      neuf ? null : ["Dupliquer", () => pCommande(null, c)],
       neuf ? null : ["Supprimer", async () => { if (confirm("Supprimer la commande " + c.numero + " ? Elle ne comptera plus dans le stock ni la rétrocession.") && await supprimer("commandes", c.id, "Commande supprimée.")) { fermer(); render(); } }, "danger"],
       ["Enregistrer", async () => {
         d.numero = String(d.numero).trim();
@@ -909,6 +914,11 @@ body.verrou .wrap { display: none; }
         if (parDevis) { delete d.devisRepris; delete d.factureReprise; }
         if (neuf) { d.id = slug(d.numero) || uid("cmd"); if (db.commandes.some(x => x.id === d.id)) return toast("Une commande porte déjà ce numéro."); d.saisiePar = state.me.email; }
         for (const k of Object.keys(d)) if (k.startsWith("_")) delete d[k];
+        // Numéro modifié : refusé s'il est déjà pris ; le lien vers l'ancien devis Sellsy est retiré, la mise à jour horaire le refait.
+        if (c && d.numero !== String(c.numero ?? "")) {
+          if (db.commandes.some(x => x.id !== c.id && String(x.numero ?? "").trim().toLowerCase() === d.numero.toLowerCase())) return toast("Une autre commande porte déjà le numéro " + d.numero + ".");
+          delete d.sellsyDevisId;
+        }
         if (c && (d.facture || "") !== (c.facture || "")) { delete d.sellsyFactureId; }
         d.totalHT = r2(d.lignes.reduce((t, l) => t + (l.totalHT || 0), 0)); delete d.aCompleter; if (!neuf) delete d.montantsEstimes;
         if (await sauver("commandes", d, parDevis ? "Commande enregistrée. Ses produits seront repris " + (parFacture ? "de la facture" : "du devis") + " Sellsy dans l'heure." : neuf ? "Commande ajoutée." : "Commande enregistrée.")) { fermer(); render(); }
