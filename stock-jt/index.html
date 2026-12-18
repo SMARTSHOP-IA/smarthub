@@ -257,6 +257,8 @@ body.verrou .wrap { display: none; }
   const finTri = t => { const y = +t.slice(0, 4), q = +t.slice(6); return new Date(Date.UTC(y, q * 3, 0)).toISOString().slice(0, 10); };
   const joursDepuis = d => d ? Math.floor((Date.now() - Date.parse(d)) / 864e5) : null;
   const slug = s => String(s).normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+  // Le numéro « HS » (hors site, sans numéro propre) peut être porté par plusieurs commandes.
+  const numLibre = n => String(n ?? "").trim().toLowerCase() === "hs";
   const uid = p => p + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   // Icône « fermer / retirer » (jeu lucide), à la couleur du texte.
   const croix = () => { const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
@@ -474,7 +476,7 @@ body.verrou .wrap { display: none; }
     const vus = new Map();
     for (const c of db.commandes) {
       const cible = { cmd: c.id }, nom = "Commande " + c.numero;
-      if (vus.has(c.numero)) add("Doublon", true, nom + " est enregistrée deux fois.", cible); vus.set(c.numero, 1);
+      if (vus.has(c.numero) && !numLibre(c.numero)) add("Doublon", true, nom + " est enregistrée deux fois.", cible); vus.set(c.numero, 1);
       if (c.etat === "Annulée") continue;
       const cd = c.comparaisonDevis;
       if (cd && (cd.ecarts || []).length && !c.factureVerifiee) add("Écart devis / facture", true, nom + " : le devis " + cd.devis + " et la facture " + cd.facture + " diffèrent. " + cd.ecarts.join(" ; ") + ". Cochez « Facture vérifiée » dans la commande si c'est normal.", cible);
@@ -912,11 +914,11 @@ body.verrou .wrap { display: none; }
         const parFacture = !d.lignes.length && d.source === "Hors site" && cinq(d.facture), parDevis = !d.lignes.length && d.source === "Hors site" && (parFacture || cinq(d.numero));
         if (!d.lignes.length && !parDevis) return toast("Ajoutez au moins un produit, ou indiquez le numéro du devis ou de la facture Sellsy pour reprendre ses lignes.");
         if (parDevis) { delete d.devisRepris; delete d.factureReprise; }
-        if (neuf) { d.id = slug(d.numero) || uid("cmd"); if (db.commandes.some(x => x.id === d.id)) return toast("Une commande porte déjà ce numéro."); d.saisiePar = state.me.email; }
+        if (neuf) { d.id = numLibre(d.numero) ? uid("hs") : slug(d.numero) || uid("cmd"); if (db.commandes.some(x => x.id === d.id)) return toast("Une commande porte déjà ce numéro."); d.saisiePar = state.me.email; }
         for (const k of Object.keys(d)) if (k.startsWith("_")) delete d[k];
         // Numéro modifié : refusé s'il est déjà pris ; le lien vers l'ancien devis Sellsy est retiré, la mise à jour horaire le refait.
         if (c && d.numero !== String(c.numero ?? "")) {
-          if (db.commandes.some(x => x.id !== c.id && String(x.numero ?? "").trim().toLowerCase() === d.numero.toLowerCase())) return toast("Une autre commande porte déjà le numéro " + d.numero + ".");
+          if (!numLibre(d.numero) && db.commandes.some(x => x.id !== c.id && String(x.numero ?? "").trim().toLowerCase() === d.numero.toLowerCase())) return toast("Une autre commande porte déjà le numéro " + d.numero + ".");
           delete d.sellsyDevisId;
         }
         if (c && (d.facture || "") !== (c.facture || "")) { delete d.sellsyFactureId; }
