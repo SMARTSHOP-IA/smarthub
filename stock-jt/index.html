@@ -935,6 +935,8 @@ body.verrou .wrap { display: none; }
         if (c && (d.facture || "") !== (c.facture || "")) { delete d.sellsyFactureId; }
         d.totalHT = r2(d.lignes.reduce((t, l) => t + (l.totalHT || 0), 0)); delete d.aCompleter; if (!neuf) delete d.montantsEstimes;
         d.trimestre = triNorme(d.trimestre);
+        // « Facture vérifiée » cochée dans la fiche : la commande est aussi pointée dans la colonne « Vérifiée » du tableau.
+        if (d.factureVerifiee && !(c && c.factureVerifiee)) d.pointee = true;
         if (await sauver("commandes", d, parDevis ? "Commande enregistrée. Ses produits seront repris " + (parFacture ? "de la facture" : "du devis") + " Sellsy dans l'heure." : neuf ? "Commande ajoutée." : "Commande enregistrée.")) { fermer(); render(); }
       }, "primary"]]);
   }
