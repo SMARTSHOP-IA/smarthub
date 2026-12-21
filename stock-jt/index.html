@@ -254,6 +254,11 @@ body.verrou .wrap { display: none; }
   const auj = () => new Date().toISOString().slice(0, 10);
   const triDe = d => d ? d.slice(0, 4) + "-T" + (Math.floor((+d.slice(5, 7) - 1) / 3) + 1) : "";
   const triFr = t => t ? t.replace("-", " ") : "Sans trimestre";
+  // Trimestre saisi à la main : « 2023 T3 », « 2023T3 », « T3 2023 », « 3e trimestre 2023 »… ramené à « 2023-T3 ».
+  // Une écriture non reconnue est rendue telle quelle (elle ressort alors à part dans la rétrocession).
+  const triNorme = t => { const s = String(t || "").trim(); if (!s) return ""; const an = s.match(/(?:19|20)\d\d/); if (!an) return s;
+    const r = s.replace(an[0], " "), q = r.match(/[TtQq]\s*([1-4])(?!\d)/) || r.match(/(?<!\d)([1-4])\s*(?:er|e|ème|eme)?\s*(?:[TtQq]|trim)/i) || r.match(/^\D*([1-4])\D*$/);
+    return q ? an[0] + "-T" + q[1] : s; };
   const finTri = t => { const y = +t.slice(0, 4), q = +t.slice(6); return new Date(Date.UTC(y, q * 3, 0)).toISOString().slice(0, 10); };
   const joursDepuis = d => d ? Math.floor((Date.now() - Date.parse(d)) / 864e5) : null;
   const slug = s => String(s).normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
@@ -417,7 +422,7 @@ body.verrou .wrap { display: none; }
     for (const a of db.achats) { const s = st.get(a.articleId); if (!s) continue; s.achete += a.quantite; s.valAchat += a.totalHT;
       if (s.inv && a.date && a.date > s.inv.date) s.apresAchat += a.quantite; }
     const tris = new Map();
-    const triDeCmd = c => c.trimestre || triDe(c.date) || "";
+    const triDeCmd = c => triNorme(c.trimestre) || triDe(c.date) || "";
     for (const c of db.commandes) {
       const annulee = c.etat === "Annulée";
       c._tri = triDeCmd(c); c._total = 0; c._retro = 0; c._sansArticle = 0;
@@ -929,6 +934,7 @@ body.verrou .wrap { display: none; }
         }
         if (c && (d.facture || "") !== (c.facture || "")) { delete d.sellsyFactureId; }
         d.totalHT = r2(d.lignes.reduce((t, l) => t + (l.totalHT || 0), 0)); delete d.aCompleter; if (!neuf) delete d.montantsEstimes;
+        d.trimestre = triNorme(d.trimestre);
         if (await sauver("commandes", d, parDevis ? "Commande enregistrée. Ses produits seront repris " + (parFacture ? "de la facture" : "du devis") + " Sellsy dans l'heure." : neuf ? "Commande ajoutée." : "Commande enregistrée.")) { fermer(); render(); }
       }, "primary"]]);
   }
