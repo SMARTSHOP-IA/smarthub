@@ -424,7 +424,8 @@ body.verrou .wrap { display: none; }
     const tris = new Map();
     const triDeCmd = c => triNorme(c.trimestre) || triDe(c.date) || "";
     for (const c of db.commandes) {
-      const annulee = c.etat === "Annulée";
+      // « Non rétrocédé » : commande passée directement par le siège, donc sans facture Smartshop et hors rétrocession.
+      const annulee = c.etat === "Annulée", exclue = !!c.retroExclue || c.etat === "Non rétrocédé";
       c._tri = triDeCmd(c); c._total = 0; c._retro = 0; c._sansArticle = 0;
       for (const l of c.lignes || []) {
         c._total += l.totalHT || 0;
@@ -434,10 +435,10 @@ body.verrou .wrap { display: none; }
         // « Ne pas déduire du stock » : commande saisie après coup, dont les produits étaient déjà sortis lors du comptage. Elle compte pour les montants et la rétrocession, pas pour le stock.
         const s = st.get(a.id); if (!c.horsStock) { s.vendu += l.quantite || 0;
           if (s.inv && c.date && c.date > s.inv.date) s.apresVente += l.quantite || 0; }
-        if (a.aRetroceder && !c.retroExclue) c._retro += l.totalHT || 0;
+        if (a.aRetroceder && !exclue) c._retro += l.totalHT || 0;
       }
-      if (annulee || c.retroExclue) c._retro = 0;
-      if (c._retro || (!annulee && !c.retroExclue)) {
+      if (annulee || exclue) c._retro = 0;
+      if (c._retro || (!annulee && !exclue)) {
         const t = tris.get(c._tri) || { tri: c._tri, total: 0, regle: 0, aRegler: 0, aFacturer: 0, autre: 0, n: 0, verse: 0 };
         t.total += c._retro; t.n++;
         t[c.etat === "Réglé" ? "regle" : c.etat === "À régler" ? "aRegler" : c.etat === "À facturer" ? "aFacturer" : "autre"] += c._retro;
@@ -490,6 +491,8 @@ body.verrou .wrap { display: none; }
       const douteuses = (c.lignes || []).filter(l => l.aVerifier);
       if (douteuses.length) add("Ligne de devis à vérifier", true, nom + " : " + douteuses.map(l => (C.art.get(l.articleId)?.nom || l.libelle) + " (" + l.aVerifier + ")").join(" ; ") + ". Ouvrez la commande, corrigez la ligne ou cliquez « C'est correct ».", cible);
       if (c._sansArticle) add("Produit à identifier", true, nom + " : " + c._sansArticle + " ligne(s) sans article du catalogue, non comptée(s) dans le stock ni la rétrocession.", cible);
+      // Commande non rétrocédée : passée par le siège, sans facture Smartshop. Aucun contrôle de facture, de prix ou de trimestre.
+      if (c.etat === "Non rétrocédé") continue;
       if (!c._tri) add("Trimestre manquant", true, nom + " n'a ni date ni trimestre : " + eur(c._retro) + " hors des totaux trimestriels.", cible);
       if (c.etat === "Inconnu") add("État de facture inconnu", false, nom + " (" + eur(c._total) + ") : facture et paiement à renseigner.", cible);
       const age = joursDepuis(c.date);
